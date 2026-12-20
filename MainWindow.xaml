@@ -32,6 +32,7 @@
                                VerticalAlignment="Center" Margin="10,0,20,0"/>
                     <Button x:Name="BtnNew" Style="{StaticResource ToolBtn}" Content="新建项目" Click="OnNewProject"/>
                     <Button x:Name="BtnOpen" Style="{StaticResource ToolBtn}" Content="打开项目" Click="OnOpenProject"/>
+                    <Button x:Name="BtnPack" Style="{StaticResource ToolBtn}" Content="存成单文件" Click="OnPackArchive" ToolTip="打包成一个 .qvd，素材一起装进去，双击就能打开"/>
                     <Button x:Name="BtnImport" Style="{StaticResource ToolBtn}" Content="导入素材" Click="OnImport"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
