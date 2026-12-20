@@ -179,6 +179,10 @@ namespace Quiddre
                     case "POST /clip/unlink": ClipLink(client, body, false); return true;
                     case "GET /settings/json": SettingsJsonGet(client); return true;
                     case "POST /settings/json": SettingsJsonSet(client, body); return true;
+
+                    // 2.0.0：.qvd 单文件工程
+                    case "POST /pack": PackArchive(client, body); return true;
+                    case "GET /qvd/info": QvdInfo(client, query); return true;
                 }
                 return false;
             }
@@ -245,6 +249,23 @@ namespace Quiddre
         {
             var req = Parse<OpenReq>(body);
             var dir = req?.Dir;
+            // 也接受直接给一个 .qvd 单文件
+            if (!string.IsNullOrWhiteSpace(dir) && dir.EndsWith(Qvd.Ext, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!File.Exists(dir))
+                {
+                    ApiServer.Write(client, 400, new { ok = false, error = "找不到这个 .qvd 文件" });
+                    return;
+                }
+                lock (Gate)
+                {
+                    _ctx = ProjectContext.OpenArchive(dir);
+                    _root = _ctx.Root;
+                    Remember(_ctx.Root);
+                    ApiServer.Write(client, 200, Snapshot(_ctx));
+                }
+                return;
+            }
             if (string.IsNullOrWhiteSpace(dir) || !File.Exists(Path.Combine(dir, "project.json")))
             {
                 ApiServer.Write(client, 400, new { ok = false, error = "这里没有 Quiddre 工程：project.json 不存在" });
@@ -1351,6 +1372,64 @@ namespace Quiddre
             }
         }
 
+        // ───────────── .qvd 单文件工程（2.0.0） ─────────────
+
+        static void PackArchive(TcpClient client, string body)
+        {
+            var req = Parse<PackReq>(body);
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                try
+                {
+                    var path = req?.Path;
+                    if (string.IsNullOrWhiteSpace(path))
+                        path = Path.Combine(Path.GetDirectoryName(_root.TrimEnd('\\')), ctx.Project.Name + Qvd.Ext);
+                    if (!path.EndsWith(Qvd.Ext, StringComparison.OrdinalIgnoreCase)) path += Qvd.Ext;
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
+
+                    ctx.Save();
+                    Qvd.Pack(ctx.Root, path, new Qvd.PackOptions
+                    {
+                        EmbedMedia = req?.Embed ?? true,
+                        Name = ctx.Project.Name,
+                        Width = ctx.Timeline.Width,
+                        Height = ctx.Timeline.Height,
+                        Fps = ctx.Timeline.Fps,
+                        Duration = ctx.TimelineLength()
+                    });
+                    ApiServer.Write(client, 200, new
+                    {
+                        ok = true,
+                        path,
+                        size = new FileInfo(path).Length,
+                        mb = Math.Round(new FileInfo(path).Length / 1048576.0, 2)
+                    });
+                }
+                catch (Exception ex) { ApiServer.Write(client, 400, new { ok = false, error = "打包失败：" + ex.Message }); }
+            }
+        }
+
+        static void QvdInfo(TcpClient client, string query)
+        {
+            var path = Query(query, "path");
+            try
+            {
+                if (!Qvd.IsQvd(path)) { ApiServer.Write(client, 400, new { ok = false, error = "不是 .qvd 文件" }); return; }
+                string manifest = null;
+                using (var fs = File.OpenRead(path))
+                using (var zip = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Read))
+                {
+                    var e = zip.GetEntry("manifest.json");
+                    if (e != null)
+                        using (var sr = new StreamReader(e.Open(), System.Text.Encoding.UTF8))
+                            manifest = sr.ReadToEnd();
+                }
+                ApiServer.Write(client, 200, new { ok = true, name = Qvd.ReadDisplayName(path), size = new FileInfo(path).Length, manifest });
+            }
+            catch (Exception ex) { ApiServer.Write(client, 400, new { ok = false, error = ex.Message }); }
+        }
+
         // ───────────── 工具 ─────────────
 
         static T Parse<T>(string body) where T : class
@@ -1380,6 +1459,8 @@ namespace Quiddre
         public class ClipSetReq { public string TrackId { get; set; } public Clip Clip { get; set; } }
         public class IdReq { public string Id { get; set; } public string MaterialId { get; set; } public List<string> Ids { get; set; } public int Height { get; set; } }
         public class CacheReq { public int Height { get; set; } }
+        public class PackReq { public string Path { get; set; } public bool? Embed { get; set; } }
+        public class QvdInfoReq { public string Path { get; set; } }
         public class LinkReq { public string Id { get; set; } public string ParentId { get; set; } }
         public class JsonTextReq { public string Json { get; set; } }
         public class SplitReq { public string Id { get; set; } public double At { get; set; } }
