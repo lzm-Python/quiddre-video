@@ -41,9 +41,42 @@ namespace Quiddre
                 return ok ? 0 : 1;
             }
 
+            // 命令行里带工程路径（双击 .qvd / 工程目录）就先记下，起来直接打开它
+            var rest = new List<string>();
+            foreach (var arg in args)
+            {
+                try
+                {
+                    if (Qvd.IsQvd(arg) && File.Exists(arg))
+                    {
+                        var lastF = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                            "Quiddre Video", "last-project.txt");
+                        Directory.CreateDirectory(Path.GetDirectoryName(lastF));
+                        File.WriteAllText(lastF, arg);
+                        Settings.Current.LastProject = arg;
+                        Log("双击打开：" + arg);
+                        continue;
+                    }
+                    if (Directory.Exists(arg) && File.Exists(Path.Combine(arg, "project.json")))
+                    {
+                        var lastF = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                            "Quiddre Video", "last-project.txt");
+                        Directory.CreateDirectory(Path.GetDirectoryName(lastF));
+                        File.WriteAllText(lastF, arg);
+                        Settings.Current.LastProject = arg;
+                        Log("打开工程：" + arg);
+                        continue;
+                    }
+                }
+                catch { }
+                rest.Add(arg);
+            }
+
             // 其余情况都进服务模式：ApiServer 从 args[2] 开始读 --port / --token
             var a = new List<string> { "quiddre-core", "--serve" };
-            a.AddRange(args);
+            a.AddRange(rest);
             Log($"内核启动  ffmpeg={Ffmpeg.Exe}");
             return ApiServer.Run(a.ToArray());
         }

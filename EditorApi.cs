@@ -70,13 +70,19 @@ namespace Quiddre
             {
                 if (_ctx != null) return _ctx;
 
-                // 先试着接着上次的工程，别每次都新建一个
+                // 先试着接着上次的工程，别每次都新建一个（也支持上次开的是 .qvd 单文件）
                 try
                 {
                     var last = LastProjectFile;
                     if (File.Exists(last))
                     {
                         var d = File.ReadAllText(last).Trim();
+                        if (Qvd.IsQvd(d) && File.Exists(d))
+                        {
+                            _ctx = ProjectContext.OpenArchive(d);
+                            _root = _ctx.Root;
+                            return _ctx;
+                        }
                         if (Directory.Exists(d) && File.Exists(Path.Combine(d, "project.json")))
                         {
                             _ctx = ProjectContext.Open(d);
@@ -85,7 +91,10 @@ namespace Quiddre
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("[恢复上次工程失败] " + ex);
+                }
 
                 var dir = Path.Combine(DefaultProjectsDir, "未命名项目");
                 int n = 2;
@@ -261,7 +270,7 @@ namespace Quiddre
                 {
                     _ctx = ProjectContext.OpenArchive(dir);
                     _root = _ctx.Root;
-                    Remember(_ctx.Root);
+                    Remember(_ctx.ArchivePath ?? _ctx.Root);
                     ApiServer.Write(client, 200, Snapshot(_ctx));
                 }
                 return;

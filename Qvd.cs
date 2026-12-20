@@ -104,18 +104,37 @@ namespace Quiddre
                     if (!text.Contains("\"format\"")) throw new InvalidDataException("工程文件头不完整");
                 }
 
+                // 先把上一次解包的内容清掉（cache 留着，预览缓存还能复用）
+                foreach (var sub in new[] { "media", "timelines", "materials", "thumb" })
+                {
+                    try { var d = Path.Combine(root, sub); if (Directory.Exists(d)) Directory.Delete(d, true); }
+                    catch { }
+                }
+                foreach (var f in new[] { "project.json", "manifest.json" })
+                {
+                    try { var p2 = Path.Combine(root, f); if (File.Exists(p2)) File.Delete(p2); }
+                    catch { }
+                }
+                // 旧版本在别的系统上解包过，会留下带反斜杠的怪文件名，顺手清掉
+                try
+                {
+                    foreach (var stray in Directory.GetFiles(root))
+                        if (Path.GetFileName(stray).IndexOf('\\') >= 0) File.Delete(stray);
+                }
+                catch { }
+
                 foreach (var e in zip.Entries)
                 {
                     if (string.IsNullOrEmpty(e.Name)) continue;                 // 目录
                     if (e.FullName.StartsWith("media/", StringComparison.OrdinalIgnoreCase) && e.Length > 0)
                     {
-                        var target = Path.Combine(root, e.FullName.Replace('/', '\\'));
+                        var target = Path.Combine(root, e.FullName.Replace('/', Path.DirectorySeparatorChar));
                         if (File.Exists(target) && new FileInfo(target).Length == e.Length) continue;
                         Directory.CreateDirectory(Path.GetDirectoryName(target));
                         e.ExtractToFile(target, true);
                         continue;
                     }
-                    var t2 = Path.Combine(root, e.FullName.Replace('/', '\\'));
+                    var t2 = Path.Combine(root, e.FullName.Replace('/', Path.DirectorySeparatorChar));
                     Directory.CreateDirectory(Path.GetDirectoryName(t2));
                     e.ExtractToFile(t2, true);
                 }
@@ -139,7 +158,7 @@ namespace Quiddre
                 {
                     if (!string.IsNullOrWhiteSpace(m.Path) && !Path.IsPathRooted(m.Path))
                     {
-                        var abs = Path.Combine(root, m.Path.Replace('/', '\\'));
+                        var abs = Path.Combine(root, m.Path.Replace('/', Path.DirectorySeparatorChar));
                         if (File.Exists(abs)) { m.Path = abs; changed = true; }   // 没内嵌就保持相对，界面上会标缺失
                     }
                     if (!string.IsNullOrWhiteSpace(m.Thumb) && m.Thumb.StartsWith("thumb/", StringComparison.OrdinalIgnoreCase))
@@ -149,7 +168,7 @@ namespace Quiddre
                     }
                     if (!string.IsNullOrWhiteSpace(m.ProxyPath) && !Path.IsPathRooted(m.ProxyPath))
                     {
-                        var p = Path.Combine(root, m.ProxyPath.Replace('/', '\\'));
+                        var p = Path.Combine(root, m.ProxyPath.Replace('/', Path.DirectorySeparatorChar));
                         if (File.Exists(p)) { m.ProxyPath = p; changed = true; }
                     }
                 }
