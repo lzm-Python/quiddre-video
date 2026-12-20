@@ -402,6 +402,7 @@ const CMDS = [
   { t: '分割片段', g: '工具', k: '分割 split 剪切', fn: () => $p('#btnSplit').click() },
   { t: '删除片段', g: '工具', k: '删除 delete', fn: () => $p('#btnDel').click() },
   { t: '保存工程', g: '工程', k: '保存 save', fn: () => $p('#btnSave').click() },
+  { t: '存成单文件（.qvd，双击可打开）', g: '工程', k: 'qvd 打包 单文件 工程格式', fn: () => packQvd() },
   { t: '工程文本（直接改 JSON）', g: '工程', k: 'json 工程 文本', fn: () => $p('#btnJson').click() },
   { t: '设置（JSON）', g: '工程', k: '设置 settings json 参数', fn: () => openSettings() },
   { t: '切换深色/浅色', g: '界面', k: '主题 theme 深浅', fn: () => { const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; window.qvTheme && window.qvTheme(t, true); } },
@@ -553,6 +554,17 @@ function miniMenu(x, y, items) {
 })();
 
 /* ───────── 启动 ───────── */
+/* 2.0.0：存成 .qvd 单文件 —— 工程 + 素材打进一个文件，双击就能重新打开 */
+async function packQvd() {
+  try {
+    toast('正在打包，素材多的话要等一下…', 4000);
+    const r = await api('/pack', { embed: true });
+    toast('已存成单文件：' + r.path + '（' + r.mb + ' MB，双击即可打开）', 6000);
+  } catch (e) {
+    toast('打包失败：' + e.message, 4000);
+  }
+}
+
 (function bootPro() {
   const qp = new URLSearchParams(location.search || '');
   const savedPage = qp.get('page') || WS.get('page', 'edit');
@@ -565,6 +577,7 @@ function miniMenu(x, y, items) {
   const bp = $p('#btnPreview'); if (bp) bp.onclick = () => buildCache(false);
   const bc = $p('#btnCmd'); if (bc) bc.onclick = openCmd;
   const bs = $p('#btnSet'); if (bs) bs.onclick = openSettings;
+  const bpk = $p('#btnPack'); if (bpk) bpk.onclick = packQvd;
 
   // 播放键与空格都走缓存逻辑
   const play = $p('#btnPlay'); if (play) play.onclick = togglePlayCache;
