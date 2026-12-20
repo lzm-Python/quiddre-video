@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **1.9.0**，见 [Releases](https://github.com/lzm-Python/QuiddreVideo/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.0.0**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-1.9.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 19.2 MB |
-| `QuiddreVideo-1.9.0-win-x64-setup.exe` | Windows 64 位安装版 | 19.3 MB |
-| `QuiddreVideo-1.9.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.8 MB |
-| `QuiddreVideo-1.9.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.8 MB |
-| `QuiddreVideo-1.9.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg | 23.6 MB |
-| `QuiddreVideo-1.9.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 30.8 MB |
-| `QuiddreVideo-1.9.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.16 MB |
-| `QuiddreVideo-1.9.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.18 MB |
+| `QuiddreVideo-2.0.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 19.2 MB |
+| `QuiddreVideo-2.0.0-win-x64-setup.exe` | Windows 64 位安装版 | 19.3 MB |
+| `QuiddreVideo-2.0.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.8 MB |
+| `QuiddreVideo-2.0.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.8 MB |
+| `QuiddreVideo-2.0.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg | 23.6 MB |
+| `QuiddreVideo-2.0.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 30.8 MB |
+| `QuiddreVideo-2.0.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.16 MB |
+| `QuiddreVideo-2.0.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.18 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积大是因为里面塞的是真正的 32 位 ffmpeg，纯 32 位系统只能用这个。
 
@@ -119,6 +119,8 @@ QuiddreVideo/
 
 ## 项目文件格式
 
+### 文件夹工程（`.qvid` 目录，随时可打开、可手改）
+
 ```
 我的项目.qvid/
 ├─ project.json                  名称、分辨率、帧率
@@ -129,6 +131,17 @@ QuiddreVideo/
    ├─ thumb/                     缩略图
    └─ tmp/txt/                   字幕 textfile（供 drawtext 读取）
 ```
+
+### 单文件工程（`.qvd`，2.0.0 起）
+
+一个 `.qvd` 就是"工程 + 素材"打包成一个文件，拷给别人不会丢素材。
+
+- **双击直接打开**：安装版装完即自动注册 `.qvd` 关联；绿色版第一次运行后自己注册（写 `HKCU\Software\Classes`，不需要管理员权限）。
+- **没有私有的二进制格式**：`.qvd` 就是一个标准 ZIP，任何解压工具都能打开。里面是 `manifest.json`（标识与元信息）、`project.json`、`timelines/*.json`、`materials/materials.json`，以及可选的 `media/*`（内嵌的原片或代理）。
+- 身份识别靠 `manifest.json` 里的 `"format": "QVD1"`、扩展名和图标，不靠自定义文件头。这样文件损坏时还能抢救出 JSON。
+- 编辑期间只重写三份 JSON（`ZipArchive` 的 Update 模式，毫秒级）；增删素材才整包重打。写入先写 `.tmp` 再替换，避免断电写坏原件。
+- 打开 `.qvd` 会解包到 `%LOCALAPPDATA%\Quiddre Video\workspace\<包名>_<路径哈希>`，同一个包每次落回同一处，预览缓存可复用。
+- 接口：`POST /api/pack`（`{path, embed}`）、`GET /api/qvd/info?path=`。桌面版顶栏与网页版顶栏都有「存成单文件」按钮。
 
 ## 构建
 
@@ -219,6 +232,15 @@ QuiddreVideo.exe --selftest
 - 32 位包内置 32 位 ffmpeg，包体比 64 位大（约 34MB 对 19MB）：32 位 ffmpeg 本身就被 UPX 压不动
 
 ## 更新记录
+
+**2.0.0**
+- 加：`.qvd` 单文件工程。工程与素材打成一个文件，拷走不丢素材；就是标准 ZIP，坏了自己也能解出来
+- 加：双击 `.qvd` 直接打开。安装版安装时写关联，绿色版首启自动写 `HKCU\Software\Classes`，不需要管理员；卸载会清掉关联
+- 加：桌面版顶栏与网页版顶栏的「存成单文件」，命令面板也有一条
+- 加：编辑期间只重写工程 JSON（`ZipArchive` Update 模式），增删素材才整包重打；打包先写 `.tmp` 再替换
+- 加：接口 `POST /api/pack`、`GET /api/qvd/info`；`POST /api/open` 可直接收 `.qvd` 路径
+- 改：`.qvd` 解包到 `%LOCALAPPDATA%\Quiddre Video\workspace\<包名>_<哈希>`，同包复用缓存
+- 改：打开工程、关闭程序时都会把改动回写进 `.qvd`
 
 **1.9.0**
 - 加：预览缓存。把整条时间线一次预渲成 480p 缓存文件，播放只播这一个文件，从根本上解决"播一会儿就卡、然后跳好几秒"。62 秒工程 6 秒渲完，5.5MB
