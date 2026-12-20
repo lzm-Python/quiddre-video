@@ -32,7 +32,7 @@ namespace Quiddre
             InitializeComponent();
             try { Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/assets/quiddre-q.png")); } catch { }
             Loaded += OnLoaded;
-            Closing += (s, e) => { try { _ctx?.Save(); } catch { } };
+            Closing += (s, e) => { try { _ctx?.Save(); _ctx?.FlushArchive(true); } catch { } };
         }
 
         void OnLoaded(object sender, RoutedEventArgs e)
@@ -54,6 +54,10 @@ namespace Quiddre
             if (!Ffmpeg.Available()) Status("未找到 FFmpeg，请在设置里指定路径");
 
             var last = Settings.Current.LastProject;
+            if (Qvd.IsQvd(last))
+            {
+                try { LoadProject(ProjectContext.OpenArchive(last)); return; } catch { }
+            }
             if (last != null && Directory.Exists(last) && File.Exists(Path.Combine(last, "project.json")))
             {
                 try { LoadProject(ProjectContext.Open(last)); return; } catch { }
@@ -83,6 +87,9 @@ namespace Quiddre
             _ctx = ctx;
             _selected = null;
             _undo.Clear();
+            // 记住的是 .qvd 包本身，不是解出来的工作区，否则下次启动打开的是临时目录
+            Settings.Current.LastProject = ctx.ArchivePath ?? ctx.Root;
+            Settings.Save();
             Timeline.Doc = ctx.Timeline;
             Timeline.Ctx = ctx;
             Timeline.ThumbOf = c => ctx.Materials.FirstOrDefault(m => m.Id == c.MaterialId)?.Thumb;
@@ -348,6 +355,7 @@ namespace Quiddre
             if (used > 0 && MessageBox.Show(this, $"这个素材在时间线上用了 {used} 次，移除后那些片段会变空白。继续？",
                 "移除素材", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             _ctx.Materials.Remove(item);
+            _ctx.ArchiveStructDirty = true;   // 包里的素材表要跟着重写
             ShowTab();
             _ctx.Save();
             Status("已从项目移除素材");
@@ -456,16 +464,53 @@ namespace Quiddre
 
         void OnOpenProject(object sender, RoutedEventArgs e)
         {
-            var dlg = new OpenFileDialog { Title = "选择 project.json", Filter = "Quiddre 项目 (project.json)|project.json" };
+            var dlg = new OpenFileDialog
+            {
+                Title = "打开工程",
+                Filter = "Quiddre 工程 (*.qvd)|*.qvd|旧版工程 (project.json)|project.json|全部文件 (*.*)|*.*"
+            };
             if (dlg.ShowDialog() != true) return;
             try
             {
-                var ctx = ProjectContext.Open(Path.GetDirectoryName(dlg.FileName));
-                Settings.Current.LastProject = ctx.Root;
+                ProjectContext ctx;
+                if (dlg.FileName.EndsWith(Qvd.Ext, StringComparison.OrdinalIgnoreCase))
+                    ctx = ProjectContext.OpenArchive(dlg.FileName);
+                else
+                    ctx = ProjectContext.Open(Path.GetDirectoryName(dlg.FileName));
+                Settings.Current.LastProject = ctx.ArchivePath ?? ctx.Root;
                 Settings.Save();
                 LoadProject(ctx);
             }
             catch (Exception ex) { MessageBox.Show(this, "打开失败：" + ex.Message); }
+        }
+
+        /// <summary>把当前工程（不管它来自文件夹还是 .qvd）另存成一个内嵌素材的单文件。</summary>
+        void OnPackArchive(object sender, RoutedEventArgs e)
+        {
+            if (_ctx == null) return;
+            var sfd = new SaveFileDialog
+            {
+                Title = "打包成单文件（素材一起装进去）",
+                Filter = "Quiddre Video 工程 (*.qvd)|*.qvd",
+                FileName = _ctx.Project.Name + Qvd.Ext,
+                InitialDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Quiddre Projects")
+            };
+            if (sfd.ShowDialog() != true) return;
+            try
+            {
+                _ctx.Save();
+                Qvd.Pack(_ctx.Root, sfd.FileName, new Qvd.PackOptions
+                {
+                    EmbedMedia = true,
+                    Name = _ctx.Project.Name,
+                    Width = _ctx.Timeline.Width,
+                    Height = _ctx.Timeline.Height,
+                    Fps = _ctx.Timeline.Fps,
+                    Duration = _ctx.TimelineLength()
+                });
+                Status($"已打包：{Path.GetFileName(sfd.FileName)}（{new FileInfo(sfd.FileName).Length / 1024 / 1024.0:F1} MB）");
+            }
+            catch (Exception ex) { MessageBox.Show(this, "打包失败：" + ex.Message); }
         }
 
         // ---------- 素材 ----------
