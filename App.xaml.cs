@@ -21,6 +21,7 @@ namespace Quiddre
             base.OnStartup(e);
             Settings.Load();
             MarkInstall();
+            try { FileAssoc.Ensure(); } catch { }   // 双击 .qvd 直接开，绿色版也一样
 
             var args = Environment.GetCommandLineArgs();
             if (args.Length > 1 && args[1] == "--selftest")
@@ -54,6 +55,16 @@ namespace Quiddre
             {
                 Settings.Current.LastProject = args[2];
                 Settings.Save();
+            }
+            // 双击 .qvd 走这里：Explorer 把文件路径当第一个参数传进来
+            if (args.Length > 1 && !args[1].StartsWith("--"))
+            {
+                var arg = args[1].Trim().Trim('"');
+                if (Qvd.IsQvd(arg) || System.IO.Directory.Exists(arg))
+                {
+                    Settings.Current.LastProject = arg;
+                    Settings.Save();
+                }
             }
             // 自动播放测试：--playtest:<工程目录>，播放 15 秒后把卡顿情况写进 %TEMP%\quiddre_playtest.log
             if (args.Length > 1 && args[1].StartsWith("--playtest", StringComparison.OrdinalIgnoreCase))
