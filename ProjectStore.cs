@@ -24,6 +24,79 @@ namespace Quiddre
         public string TmpDir => Path.Combine(CacheDir, "tmp");
         public string TxtDir => Path.Combine(TmpDir, "txt");
 
+        /// <summary>这份工程是不是来自一个 .qvd 单文件。是的话保存时要回写包里。</summary>
+        public string ArchivePath { get; set; }
+        /// <summary>包里是否内嵌了素材本体。</summary>
+        public bool ArchiveEmbedMedia { get; set; }
+        /// <summary>素材有增删，包里的引用表得整个重写。</summary>
+        public bool ArchiveStructDirty { get; set; }
+
+        DateTime _lastFlush = DateTime.MinValue;
+
+        /// <summary>打开一个 .qvd：解到工作区，记下包路径，后面所有代码照旧在文件夹上跑。</summary>
+        public static ProjectContext OpenArchive(string qvdPath)
+        {
+            var root = Qvd.Unpack(qvdPath);
+            var ctx = Open(root);
+            ctx.ArchivePath = Path.GetFullPath(qvdPath);
+            ctx.ArchiveEmbedMedia = ArchiveHasMedia(qvdPath);
+            return ctx;
+        }
+
+        static bool ArchiveHasMedia(string qvdPath)
+        {
+            try
+            {
+                using var fs = File.OpenRead(qvdPath);
+                using var zip = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Read);
+                return zip.Entries.Any(e => e.FullName.StartsWith("media/", StringComparison.OrdinalIgnoreCase) && e.Length > 0);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 回写 .qvd。素材没变就只换三份 JSON，几毫秒；素材增删过才整包重打。
+        /// 编辑时会被频繁调用，加一道 1.5 秒闸，关窗口时 force 一次。
+        /// </summary>
+        public void FlushArchive(bool force)
+        {
+            if (string.IsNullOrWhiteSpace(ArchivePath)) return;
+            if (!force && (DateTime.Now - _lastFlush).TotalSeconds < 1.5) return;
+            _lastFlush = DateTime.Now;
+            try
+            {
+                if (ArchiveStructDirty)
+                {
+                    Qvd.Pack(Root, ArchivePath, new Qvd.PackOptions
+                    {
+                        EmbedMedia = ArchiveEmbedMedia,
+                        Name = Project.Name,
+                        Width = Timeline.Width,
+                        Height = Timeline.Height,
+                        Fps = Timeline.Fps,
+                        Duration = TimelineLength()
+                    });
+                    ArchiveStructDirty = false;
+                }
+                else
+                {
+                    Qvd.WriteJsonOnly(ArchivePath, Root, Project.Name, Timeline.Width, Timeline.Height, Timeline.Fps, TimelineLength());
+                }
+            }
+            catch { /* 写包失败不能连累工作区，下一次保存再试 */ }
+        }
+
+        public double TimelineLength()
+        {
+            double max = 0;
+            if (Timeline?.Tracks != null)
+                foreach (var t in Timeline.Tracks)
+                    if (t.Clips != null)
+                        foreach (var c in t.Clips)
+                            max = Math.Max(max, c.Start + c.Duration);
+            return max;
+        }
+
         static readonly JsonSerializerOptions JsonOpts = new JsonSerializerOptions
         {
             WriteIndented = true,
@@ -70,6 +143,7 @@ namespace Quiddre
             File.WriteAllText(ProjectFile, JsonSerializer.Serialize(Project, JsonOpts));
             File.WriteAllText(TimelineFile, JsonSerializer.Serialize(Timeline, JsonOpts));
             File.WriteAllText(MaterialsFile, JsonSerializer.Serialize(Materials, JsonOpts));
+            FlushArchive(false);
         }
 
         public MediaItem Import(string path)
@@ -80,6 +154,7 @@ namespace Quiddre
             var item = Ffmpeg.ProbeMedia(path, thumb);
             if (item.Duration <= 0) item.Duration = 5;
             Materials.Add(item);
+            ArchiveStructDirty = true;
             Save();
             return item;
         }
