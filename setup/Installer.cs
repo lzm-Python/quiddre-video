@@ -196,6 +196,7 @@ static class Program
             }
 
             WriteUninstallKey(dir, exe);
+            RegisterQvd(dir, exe);
 
             if (launch)
             {
@@ -215,7 +216,7 @@ static class Program
         using (RegistryKey k = Registry.CurrentUser.CreateSubKey(SetupKey))
         {
             k.SetValue("DisplayName", AppName);
-            k.SetValue("DisplayVersion", "1.9.0");
+            k.SetValue("DisplayVersion", "2.0.0");
             k.SetValue("Publisher", "Quiddre (LZM)");
             k.SetValue("InstallLocation", dir);
             k.SetValue("DisplayIcon", exe);
@@ -225,6 +226,58 @@ static class Program
             k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         }
     }
+
+    /* 2.0.0：把 .qvd 挂到本程序上 —— 装完就能双击打开工程文件 */
+    static void RegisterQvd(string dir, string exe)
+    {
+        try
+        {
+            const string ProgId = "Quiddre.Video.Document";
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\.qvd"))
+                k.SetValue("", ProgId);
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + ProgId))
+            {
+                k.SetValue("", "Quiddre Video 工程");
+                k.SetValue("FriendlyTypeName", "Quiddre Video 工程");
+            }
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + ProgId + @"\DefaultIcon"))
+                k.SetValue("", "\"" + exe + "\",0");
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + ProgId + @"\shell\open\command"))
+                k.SetValue("", "\"" + exe + "\" \"%1\"");
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + ProgId + @"\shell\open"))
+                k.SetValue("FriendlyAppName", AppName);
+
+            // 让"打开方式"列表里出现
+            string appKey = @"Software\Classes\Applications\QuiddreVideo.exe";
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(appKey))
+            {
+                k.SetValue("FriendlyAppName", AppName);
+            }
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(appKey + @"\shell\open\command"))
+                k.SetValue("", "\"" + exe + "\" \"%1\"");
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(appKey + @"\SupportedTypes"))
+                k.SetValue(".qvd", "");
+
+            // 刷新资源管理器图标缓存
+            SHChangeNotify(0x8000000, 0x1000, IntPtr.Zero, IntPtr.Zero);
+        }
+        catch { }
+    }
+
+    static void UnregisterQvd()
+    {
+        try
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\.qvd", false);
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\Quiddre.Video.Document", false);
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\Applications\QuiddreVideo.exe", false);
+            SHChangeNotify(0x8000000, 0x1000, IntPtr.Zero, IntPtr.Zero);
+        }
+        catch { }
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+    static extern void SHChangeNotify(int eventId, int flags, IntPtr item1, IntPtr item2);
 
     static void CreateShortcut(string lnkPath, string target, string workDir, string desc)
     {
@@ -263,6 +316,7 @@ static class Program
         catch { }
 
         try { Registry.CurrentUser.DeleteSubKeyTree(SetupKey, false); } catch { }
+        UnregisterQvd();
 
         try
         {
@@ -321,7 +375,7 @@ static class Program
             Font = new Font("Microsoft YaHei UI", 9f);
 
             Label title = new Label();
-            title.Text = AppName + "  1.9.0";
+            title.Text = AppName + "  2.0.0";
             title.Font = new Font("Microsoft YaHei UI", 15f, FontStyle.Bold);
             title.ForeColor = Color.FromArgb(230, 190, 90);
             title.Location = new Point(24, 20);
