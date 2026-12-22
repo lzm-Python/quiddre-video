@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.0.0**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.0.1**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.0.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 19.2 MB |
-| `QuiddreVideo-2.0.0-win-x64-setup.exe` | Windows 64 位安装版 | 19.3 MB |
-| `QuiddreVideo-2.0.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.8 MB |
-| `QuiddreVideo-2.0.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.8 MB |
-| `QuiddreVideo-2.0.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg | 23.6 MB |
-| `QuiddreVideo-2.0.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 30.8 MB |
-| `QuiddreVideo-2.0.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.16 MB |
-| `QuiddreVideo-2.0.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.18 MB |
+| `QuiddreVideo-2.0.1-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 19.2 MB |
+| `QuiddreVideo-2.0.1-win-x64-setup.exe` | Windows 64 位安装版 | 19.3 MB |
+| `QuiddreVideo-2.0.1-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.8 MB |
+| `QuiddreVideo-2.0.1-win-x86-setup.exe` | Windows 32 位安装版 | 34.8 MB |
+| `QuiddreVideo-2.0.1-linux-x64.deb` | Linux 完整版，自带 ffmpeg | 23.6 MB |
+| `QuiddreVideo-2.0.1-linux-x64.tar.gz` | Linux 完整版，解压运行 | 30.8 MB |
+| `QuiddreVideo-2.0.1-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.16 MB |
+| `QuiddreVideo-2.0.1-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.18 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积大是因为里面塞的是真正的 32 位 ffmpeg，纯 32 位系统只能用这个。
 
@@ -232,6 +232,13 @@ QuiddreVideo.exe --selftest
 - 32 位包内置 32 位 ffmpeg，包体比 64 位大（约 34MB 对 19MB）：32 位 ffmpeg 本身就被 UPX 压不动
 
 ## 更新记录
+
+**2.0.1**
+- 加：真正的单实例。桌面版在跑的时候再双击一个 `.qvd`，不再开第二个进程去写同一个包，而是把工程交给已经开着的那个窗口，窗口自己顶到最前
+- 加：网页版（`--serve`）在跑时双击 `.qvd`，工程交给它在网页里打开，本地服务不会被重复启动，浏览器自动带过去，网页 2.5 秒内自己刷新到新工程
+- 加：交接用一个小文件（`%APPDATA%\Quiddre Video\inbox`）走，不抢端口、不做 RPC；取走即删，启动时清空残留，不会莫名打开一堆旧工程
+- 改：桌面版与网页版交接分开排队（`gui` / `serve`），两边不会抢同一个工程
+- 修：`.qvd` 交接打开失败会写 `handoff.log`，不再静默
 
 **2.0.0**
 - 加：`.qvd` 单文件工程。工程与素材打成一个文件，拷走不丢素材；就是标准 ZIP，坏了自己也能解出来

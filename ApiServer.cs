@@ -13,13 +13,72 @@ using System.Threading.Tasks;
 namespace Quiddre
 {
     /// <summary>
+    /// 进程间交接：第二个实例（用户又双击了一个 .qvd）不自己开窗口，
+    /// 把路径写成一个小的交接文件，交给已经在跑的那个实例去打开。
+    /// 不做 RPC、不抢端口，一个文件就够，桌面版和 Linux 内核共用。
+    /// </summary>
+    public static class Handoff
+    {
+        static string Dir => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Quiddre Video", "inbox");
+
+        /// <summary>把要打开的工程交给 target 那个实例（gui / serve）。</summary>
+        public static void Send(string target, string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                var f = Path.Combine(Dir, $"{target}_{DateTime.Now:yyyyMMddHHmmssfff}_{Guid.NewGuid():N}.open");
+                File.WriteAllText(f, path);
+            }
+            catch { }
+        }
+
+        /// <summary>取走一条指定目标的交接；没有就返回 null。取到即删，不会重复打开。</summary>
+        public static string Take(string target)
+        {
+            try
+            {
+                if (!Directory.Exists(Dir)) return null;
+                foreach (var f in Directory.GetFiles(Dir, target + "_*.open").OrderBy(x => x))
+                {
+                    string path = null;
+                    try { path = File.ReadAllText(f).Trim(); } catch { }
+                    try { File.Delete(f); } catch { }
+                    if (!string.IsNullOrWhiteSpace(path)) return path;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>清掉过期交接文件，免得下次启动莫名其妙打开一堆旧工程。</summary>
+        public static void Sweep(int keepSeconds = 0)
+        {
+            try
+            {
+                if (!Directory.Exists(Dir)) return;
+                foreach (var f in Directory.GetFiles(Dir, "*.open"))
+                {
+                    if ((DateTime.Now - File.GetLastWriteTime(f)).TotalSeconds > keepSeconds)
+                    {
+                        try { File.Delete(f); } catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>
     /// 本地 HTTP 接口，供 Agnes 等外部程序调用。
     /// 用法：QuiddreVideo.exe --serve [--port 18923] [--token 口令]
     /// 只绑定 127.0.0.1，外部访问不到。用 TcpListener 手写 HTTP，不依赖 http.sys，不需要管理员。
     /// </summary>
     public static class ApiServer
     {
-        public const string Version = "2.0.0";
+        public const string Version = "2.0.1";
 
         static int _port = 18923;
         static string _token = "";
@@ -142,10 +201,13 @@ namespace Quiddre
             }
             if (_port < 1024 || _port > 65535) _port = 18923;
 
-            // 单实例：已经有一个 Quiddre 服务占着这个端口，就复用它，直接退出。
+            // 单实例：已经有一个 Quiddre 服务占着这个端口，就把这次要打开的工程交给它，自己退出。
             if (ProbeHealth())
             {
-                Log($"端口 {_port} 上已有 Quiddre 服务在跑，复用已有实例，本次不重复启动");
+                var wanted = ProjectArg(args);
+                if (wanted != null) Handoff.Send("serve", wanted);
+                Log($"端口 {_port} 上已有 Quiddre 服务在跑，复用已有实例，本次不重复启动" +
+                    (wanted != null ? "，已把 " + Path.GetFileName(wanted) + " 交给它打开" : ""));
                 return 0;
             }
 
@@ -162,6 +224,23 @@ namespace Quiddre
 
             Log($"服务已启动 http://127.0.0.1:{_port}/  token={(_token.Length > 0 ? "已启用" : "未启用")}  ffmpeg={Ffmpeg.Exe}");
 
+            // 别人（用户再双击一个 .qvd，或者又点了一次启动）交过来的工程，在这里接住
+            var inbox = new Thread(() =>
+            {
+                while (!_stop)
+                {
+                    try
+                    {
+                        var p = Handoff.Take("serve");
+                        if (p != null && EditorApi.OpenFromOutside(p)) Log("接住交接，已打开：" + p);
+                    }
+                    catch { }
+                    Thread.Sleep(600);
+                }
+            });
+            inbox.IsBackground = true;
+            inbox.Start();
+
             while (!_stop)
             {
                 TcpClient c;
@@ -175,6 +254,29 @@ namespace Quiddre
         }
 
         // ───────────── HTTP 收发 ─────────────
+
+        /// <summary>外面想知道"是不是已经有一份在跑"。</summary>
+        public static bool IsRunning() { return ProbeHealth(); }
+
+        /// <summary>在 Run 之前就把端口定下来，好让 IsRunning 探对地方。</summary>
+        public static void SetPort(int port)
+        {
+            if (port >= 1024 && port <= 65535) _port = port;
+        }
+
+        /// <summary>从命令行参数里挑出要打开的工程（.qvd 文件或含 project.json 的目录）。</summary>
+        public static string ProjectArg(string[] args)
+        {
+            if (args == null) return null;
+            foreach (var raw in args)
+            {
+                var a = (raw ?? "").Trim().Trim('"');
+                if (a.Length == 0 || a.StartsWith("--")) continue;
+                if (Qvd.IsQvd(a) && File.Exists(a)) return a;
+                try { if (Directory.Exists(a) && File.Exists(Path.Combine(a, "project.json"))) return a; } catch { }
+            }
+            return null;
+        }
 
         /// <summary>探一下端口上是不是已经有 Quiddre 服务。</summary>
         static bool ProbeHealth()

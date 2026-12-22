@@ -598,3 +598,18 @@ document.addEventListener('keydown', e => {
 }, true);
 
 /* 主题换色时按钮样式要跟着变，交给 CSS 变量即可，这里不用管 */
+
+/* ───────── 别的进程把工程交过来了 ─────────
+   用户又双击一个 .qvd 时，那份进程会把工程交给在跑的这份服务，
+   这里盯着工程身份（根目录 + 工程名），一变就整页重载，界面跟上。 */
+let _seenProj = null;
+setInterval(async () => {
+  let st;
+  try { st = await api('/api/state'); } catch (e) { return; }
+  const key = (st.root || '') + '|' + (st.project?.name || '');
+  if (_seenProj === null) { _seenProj = key; return; }
+  if (key === _seenProj) return;
+  _seenProj = key;
+  toast('已切到工程：' + (st.project?.name || '未命名'));
+  setTimeout(() => location.reload(), 500);
+}, 2500);

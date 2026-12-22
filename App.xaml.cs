@@ -57,14 +57,11 @@ namespace Quiddre
                 Settings.Save();
             }
             // 双击 .qvd 走这里：Explorer 把文件路径当第一个参数传进来
-            if (args.Length > 1 && !args[1].StartsWith("--"))
+            var wanted = ApiServer.ProjectArg(args);
+            if (wanted != null)
             {
-                var arg = args[1].Trim().Trim('"');
-                if (Qvd.IsQvd(arg) || System.IO.Directory.Exists(arg))
-                {
-                    Settings.Current.LastProject = arg;
-                    Settings.Save();
-                }
+                Settings.Current.LastProject = wanted;
+                Settings.Save();
             }
             // 自动播放测试：--playtest:<工程目录>，播放 15 秒后把卡顿情况写进 %TEMP%\quiddre_playtest.log
             if (args.Length > 1 && args[1].StartsWith("--playtest", StringComparison.OrdinalIgnoreCase))
@@ -78,7 +75,47 @@ namespace Quiddre
                 win.Dispatcher.BeginInvoke(new Action(() => win.RunPlayTest(proj)), DispatcherPriority.Background);
                 return;
             }
+
+            // ── 单实例：同一时间只留一份在跑 ──
+            // 网页版（--serve）已经在跑，就把这次的工程交给它，网页里会自己刷新；
+            // 桌面版已经在跑，就交给那个窗口，不另开一个进程去写同一个包。
+            if (ApiServer.IsRunning())
+            {
+                Handoff.Send("serve", wanted);
+                // 网页版在跑：把工程交给它，顺手把网页带到前台，别让用户以为双击没反应
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://127.0.0.1:18923/studio.html") { UseShellExecute = true }); } catch { }
+                Shutdown(0);
+                return;
+            }
+            if (!TakeSingleInstance())
+            {
+                Handoff.Send("gui", wanted);
+                Shutdown(0);
+                return;
+            }
+            Handoff.Sweep();
             new MainWindow().Show();
+        }
+
+        static System.Threading.Mutex _single;
+        static bool _held;
+
+        /// <summary>抢桌面版单实例锁；抢不到说明已经有一个窗口在跑。</summary>
+        static bool TakeSingleInstance()
+        {
+            try
+            {
+                _single = new System.Threading.Mutex(false, @"Local\Quiddre.Video.Desktop");
+                _held = _single.WaitOne(0);
+                return _held;
+            }
+            catch { return true; }   // 锁本身出问题就别拦着用户
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            try { if (_held && _single != null) _single.ReleaseMutex(); } catch { }
+            base.OnExit(e);
         }
 
         /// <summary>

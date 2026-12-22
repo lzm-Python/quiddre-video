@@ -289,6 +289,37 @@ namespace Quiddre
             }
         }
 
+        /// <summary>
+        /// 按路径打开工程，不走 HTTP。给"第二个实例把工程交给已经在跑的实例"用。
+        /// 返回 true 表示确实打开了一个工程。
+        /// </summary>
+        public static bool OpenFromOutside(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            try
+            {
+                lock (Gate)
+                {
+                    if (Qvd.IsQvd(path) && File.Exists(path))
+                    {
+                        _ctx = ProjectContext.OpenArchive(path);
+                        _root = _ctx.Root;
+                        Remember(_ctx.ArchivePath ?? _ctx.Root);
+                        return true;
+                    }
+                    if (Directory.Exists(path) && File.Exists(Path.Combine(path, "project.json")))
+                    {
+                        _ctx = ProjectContext.Open(path);
+                        _root = path;
+                        Remember(path);
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex) { Console.WriteLine("[交接打开失败] " + ex); }
+            return false;
+        }
+
         static void Canvas(TcpClient client, string body)
         {
             var req = Parse<CanvasReq>(body);

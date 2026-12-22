@@ -44,6 +44,10 @@ namespace Quiddre
             _previewTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
             _previewTimer.Tick += (s, a) => { _previewTimer.Stop(); try { _preview?.Invalidate(); } catch { } };
 
+            _inboxTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            _inboxTimer.Tick += (s, a) => PollInbox();
+            _inboxTimer.Start();
+
             Timeline.SeekRequested += t => { if (_preview != null) _preview.Seek(t); };
             Timeline.SelectionChanged += c => { _selected = c; BuildProps(c); };
             Timeline.Changed += () => MarkDirty(false);
@@ -63,6 +67,43 @@ namespace Quiddre
                 try { LoadProject(ProjectContext.Open(last)); return; } catch { }
             }
             LoadProject(NewProject());
+        }
+
+        System.Windows.Threading.DispatcherTimer _inboxTimer;
+
+        /// <summary>交接打开留个痕，出问题能从文件里看出是哪一步炸的。</summary>
+        static void HandoffLog(string msg)
+        {
+            try
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Quiddre Video");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "handoff.log"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {msg}\n");
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// 每隔一会儿看一眼：是不是有别的进程（用户又双击了一个 .qvd）让我们打开工程。
+        /// 只取 "gui" 那类交接，网页版的交接归 --serve 那份自己接，双方不抢。
+        /// </summary>
+        void PollInbox()
+        {
+            string path;
+            try { path = Handoff.Take("gui"); } catch { return; }
+            if (string.IsNullOrWhiteSpace(path)) return;
+            try
+            {
+                if (Qvd.IsQvd(path) && File.Exists(path)) LoadProject(ProjectContext.OpenArchive(path));
+                else if (Directory.Exists(path) && File.Exists(Path.Combine(path, "project.json"))) LoadProject(ProjectContext.Open(path));
+                else { HandoffLog("跳过，路径不在了：" + path); Status("要打开的工程已经不在了：" + path); return; }
+                HandoffLog("已接管：" + path + " → 工作区 " + _ctx.Root + " / 工程 " + _ctx.Project.Name);
+                Status("已接管打开：" + Path.GetFileName(path.TrimEnd('\\', '/')));
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                Activate();
+                var top = Topmost; Topmost = true; Topmost = top;   // 把窗口顶到最前
+            }
+            catch (Exception ex) { HandoffLog("失败 " + path + " → " + ex); Status("接管打开失败：" + ex.Message); }
         }
 
         ProjectContext NewProject()

@@ -9,7 +9,7 @@
     <AssemblyName>QuiddreVideo</AssemblyName>
     <RootNamespace>Quiddre</RootNamespace>
     <ApplicationIcon Condition="Exists('assets\quiddre.ico')">assets\quiddre.ico</ApplicationIcon>
-    <Version>2.0.0</Version>
+    <Version>2.0.1</Version>
     <Authors>Quiddre</Authors>
     <Product>Quiddre Video</Product>
     <Copyright>MIT License</Copyright>

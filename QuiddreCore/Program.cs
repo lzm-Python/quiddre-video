@@ -41,6 +41,24 @@ namespace Quiddre
                 return ok ? 0 : 1;
             }
 
+            // 已经有一份在跑（用户又双击了一个 .qvd，或者又点了一次启动）：
+            // 把这次要开的工程交给它，自己直接退出，绝不开第二个进程去写同一个包。
+            for (int i = 0; i < args.Length - 1; i++)
+                if (args[i] == "--port" && int.TryParse(args[i + 1], out var p0)) ApiServer.SetPort(p0);
+            if (args.Length > 0 && (args[0] == "--stop" || args[0] == "stop"))
+            {
+                var stopped = ApiServer.StopExisting();
+                Log(stopped ? "已让在跑的服务停下来" : "没有找到在跑的服务");
+                return stopped ? 0 : 1;
+            }
+            if (ApiServer.IsRunning())
+            {
+                var wanted0 = ApiServer.ProjectArg(args);
+                if (wanted0 != null) { Handoff.Send("serve", wanted0); Log("已有实例在跑，已把 " + wanted0 + " 交给它打开"); }
+                else Log("已有实例在跑，本次不重复启动");
+                return 0;
+            }
+
             // 命令行里带工程路径（双击 .qvd / 工程目录）就先记下，起来直接打开它
             var rest = new List<string>();
             foreach (var arg in args)
