@@ -12,10 +12,10 @@
 | `QuiddreVideo-2.1.0-win-x64-setup.exe` | Windows 64 位安装版 | 19.3 MB |
 | `QuiddreVideo-2.1.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.8 MB |
 | `QuiddreVideo-2.1.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.1.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg | 23.6 MB |
-| `QuiddreVideo-2.1.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 30.8 MB |
-| `QuiddreVideo-2.1.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.16 MB |
-| `QuiddreVideo-2.1.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.18 MB |
+| `QuiddreVideo-2.1.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg | 20.2 MB |
+| `QuiddreVideo-2.1.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 28.4 MB |
+| `QuiddreVideo-2.1.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.57 MB |
+| `QuiddreVideo-2.1.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.73 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积大是因为里面塞的是真正的 32 位 ffmpeg，纯 32 位系统只能用这个。
 
