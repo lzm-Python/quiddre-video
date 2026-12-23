@@ -132,12 +132,13 @@ html[data-theme="light"] #cmdMask { background: rgba(58, 48, 30, .22); }
 
 .krow {
   display: grid;
-  grid-template-columns: 46px 1fr 38px auto auto;
-  grid-template-areas: "name rng val add clr" "dots dots dots dots dots";
+  grid-template-columns: 46px 1fr 38px auto;
+  grid-template-areas: "name rng val add" "dots dots dots dots";
   gap: 4px 6px; align-items: center;
   padding: 7px 8px; margin-bottom: 6px;
   background: var(--chip); border: 1px solid var(--line); border-radius: var(--r-sm);
 }
+.kacts { grid-area: add; display: flex; gap: 4px; justify-content: flex-end; flex-wrap: wrap; }
 .kname { grid-area: name; font-size: 11.5px; color: var(--dim); white-space: nowrap; }
 .kr { grid-area: rng; width: 100%; accent-color: var(--gold); height: 16px; }
 .kval { grid-area: val; font-size: 11px; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
@@ -184,3 +185,21 @@ html[data-theme="light"] #cmdMask { background: rgba(58, 48, 30, .22); }
   font-family: inherit; outline: none;
 }
 .doctx:focus { border-color: var(--gold2); }
+
+/* ── 2.1.1：曲线编辑器 ───────────────────────────── */
+.kcurvebox{margin:6px 0 10px;padding:10px 10px 8px;border:1px solid var(--line);border-radius:10px;background:var(--input)}
+.kchead{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.kcttl{font-size:12px;color:var(--gold)}
+.kcseg{flex:1;min-width:0;background:transparent;color:var(--text);border:1px solid var(--line);border-radius:6px;font-size:11px;padding:3px 4px}
+.kcsvg{width:100%;height:128px;display:block;margin:2px 0 6px;background:var(--chip);border-radius:8px}
+.kcframe{fill:none;stroke:var(--dim2);stroke-width:1;stroke-dasharray:3 4;opacity:.7}
+.kcguide{fill:none;stroke:var(--line2);stroke-width:1;opacity:.8}
+.kcline{fill:none;stroke:var(--gold);stroke-width:1;opacity:.45}
+.kcpath{fill:none;stroke:var(--gold);stroke-width:2;stroke-linecap:round}
+.kchandle{fill:var(--gold);opacity:.9}
+.kcrow{display:flex;align-items:center;gap:8px;margin:2px 0}
+.kcal{width:26px;font-size:11px;color:var(--dim2)}
+.kcsl{flex:1;min-width:0}
+.kcval{width:38px;text-align:right;font-size:11px;color:var(--text);font-weight:400}
+.kcpre{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.kdot.bez{background:var(--gold);box-shadow:0 0 0 1px var(--input) inset}
