@@ -635,6 +635,32 @@ function easeN(e, p) {
   return p;
 }
 
+/* 三次贝塞尔：解 x(t)=p 再取 y(t)，跟后端 KeyAnim.Bezier 同一套二分 */
+function bezN(x1, y1, x2, y2, p) {
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  let lo = 0, hi = 1, t = p;
+  for (let i = 0; i < 26; i++) {
+    t = (lo + hi) / 2;
+    const m = 1 - t;
+    const x = 3 * m * m * t * x1 + 3 * m * t * t * x2 + t * t * t;
+    if (x < p) lo = t; else hi = t;
+  }
+  const m = 1 - t;
+  return 3 * m * m * t * y1 + 3 * m * t * t * y2 + t * t * t;
+}
+
+function isBez(k) {
+  return k && k.x1 != null && k.y1 != null && k.x2 != null && k.y2 != null;
+}
+
+/* 一段的缓动：有控制点走贝塞尔，没有就走预设 */
+function segEase(k, p) {
+  p = Math.max(0, Math.min(1, p));
+  if (isBez(k)) return bezN(+k.x1, +k.y1, +k.x2, +k.y2, p);
+  return easeN(k ? k.ease : null, p);
+}
+
 /* 跟后端 KeyAnim.Eval 一模一样的一套，预览才不会跟成片打架 */
 function keyVal(keys, t, fallback) {
   if (!keys || !keys.length) return fallback == null ? 0 : fallback;
@@ -648,7 +674,7 @@ function keyVal(keys, t, fallback) {
     if (t >= a.t && t <= b.t) {
       const span = b.t - a.t;
       if (span < 1e-6) return b.v;
-      return a.v + (b.v - a.v) * easeN(a.ease, (t - a.t) / span);
+      return a.v + (b.v - a.v) * segEase(a, (t - a.t) / span);
     }
   }
   return last.v;
@@ -679,6 +705,110 @@ async function setKeyVal(c, ch, t, v) {
   renderKeys();
 }
 
+/* ───────── 曲线编辑器（贝塞尔缓动） ───────── */
+
+const QV_CURVE = { ch: null, seg: 0 };
+
+const CURVE_PRESETS = [
+  { n: '线性', e: 'linear' },
+  { n: '缓入', p: [0.42, 0, 1, 1] },
+  { n: '缓出', p: [0, 0, 0.58, 1] },
+  { n: '进出', p: [0.42, 0, 0.58, 1] },
+  { n: '回弹', p: [0.34, 1.56, 0.64, 1] },
+  { n: '急停', p: [0.2, 0, 0, 1] }
+];
+
+const EASE_TO_BEZ = {
+  linear: [0, 0, 1, 1],
+  in: [0.42, 0, 1, 1],
+  out: [0, 0, 0.58, 1],
+  inout: [0.42, 0, 0.58, 1]
+};
+
+function curvePts(k) {
+  if (isBez(k)) return [+k.x1, +k.y1, +k.x2, +k.y2];
+  return EASE_TO_BEZ[(k && k.ease) || 'linear'] || [0, 0, 1, 1];
+}
+
+/* 把曲线画进 200×120。纵向留出 -0.5~1.5 的余量，回弹过冲才不会顶出画布 */
+function curveSvg(g) {
+  const W = 200, H = 120, pad = 8, span = H - pad * 2;
+  const YMIN = -0.6, YMAX = 2.0;
+  const X = v => pad + v * (W - pad * 2);
+  const Y = v => H - pad - (v - YMIN) / (YMAX - YMIN) * span;
+  let d = '';
+  for (let i = 0; i <= 60; i++) {
+    const p = i / 60;
+    const y = bezN(g[0], g[1], g[2], g[3], p);
+    d += (i ? ' L ' : 'M ') + X(p).toFixed(1) + ' ' + Y(y).toFixed(1);
+  }
+  const f = (a, b) => `M ${X(a[0]).toFixed(1)} ${Y(a[1]).toFixed(1)} L ${X(b[0]).toFixed(1)} ${Y(b[1]).toFixed(1)}`;
+  return {
+    d,
+    frame: f([0, 0], [1, 1]),
+    top: f([0, 1], [1, 1]),
+    bot: f([0, 0], [1, 0]),
+    h1: f([0, 0], [g[0], g[1]]),
+    h2: f([1, 1], [g[2], g[3]]),
+    p1: [X(g[0]), Y(g[1])],
+    p2: [X(g[2]), Y(g[3])]
+  };
+}
+
+async function applyCurve(c, ch, seg, vals, easeName) {
+  const kt = c.keys || (c.keys = {});
+  const arr = (kt[ch] || []).map(k => Object.assign({}, k)).sort((a, b) => a.t - b.t);
+  if (seg < 0 || seg >= arr.length - 1) return;
+  const a = arr[seg];
+  if (easeName === 'linear') {
+    a.ease = 'linear';
+    delete a.x1; delete a.y1; delete a.x2; delete a.y2;
+  } else {
+    a.ease = 'bezier';
+    a.x1 = Math.round(vals[0] * 1000) / 1000;
+    a.y1 = Math.round(vals[1] * 1000) / 1000;
+    a.x2 = Math.round(vals[2] * 1000) / 1000;
+    a.y2 = Math.round(vals[3] * 1000) / 1000;
+  }
+  await api('/api/clip/keys', { id: c.id, channel: ch, keys: arr });
+  await refreshSoft();
+  try { invalidatePreview(); } catch (e) { }
+  renderKeys();
+}
+
+function curveBox(c, ch, keys, spec) {
+  const seg = Math.min(Math.max(0, QV_CURVE.seg), Math.max(0, keys.length - 2));
+  const a = keys[seg];
+  if (!a) return '';
+  const g = curvePts(a);
+  const sv = curveSvg(g);
+  const segOpts = keys.slice(0, Math.max(0, keys.length - 1)).map((k, i) =>
+    `<option value="${i}"${i === seg ? ' selected' : ''}>${keys[i].t.toFixed(2)}s → ${keys[i + 1].t.toFixed(2)}s</option>`
+  ).join('');
+  const row = (id, label, val, min, max) => `
+    <div class="kcrow"><span class="kcal">${label}</span>
+      <input type="range" class="kcsl" id="${id}" min="${min}" max="${max}" step="0.01" value="${val}">
+      <b class="kcval" id="${id}v">${(+val).toFixed(2)}</b></div>`;
+  return `<div class="kcurvebox" data-ch="${ch}">
+    <div class="kchead"><span class="kcttl">曲线 · ${spec.label}</span>
+      <select class="kcseg" id="kcSeg">${segOpts}</select>
+      <button class="kbtn" data-close="1">收起</button></div>
+    <svg class="kcsvg" viewBox="0 0 200 120" preserveAspectRatio="none">
+      <path class="kcguide" d="${sv.top}"/><path class="kcguide" d="${sv.bot}"/>
+      <path class="kcframe" d="${sv.frame}"/>
+      <path class="kcline" d="${sv.h1}"/><path class="kcline" d="${sv.h2}"/>
+      <path class="kcpath" d="${sv.d}"/>
+      <circle class="kchandle" cx="${sv.p1[0].toFixed(1)}" cy="${sv.p1[1].toFixed(1)}" r="3.5"/>
+      <circle class="kchandle" cx="${sv.p2[0].toFixed(1)}" cy="${sv.p2[1].toFixed(1)}" r="3.5"/>
+    </svg>
+    ${row('kcX1', 'X1', g[0], 0, 1)}
+    ${row('kcY1', 'Y1', g[1], -0.5, 2)}
+    ${row('kcX2', 'X2', g[2], 0, 1)}
+    ${row('kcY2', 'Y2', g[3], -0.5, 2)}
+    <div class="kcpre">${CURVE_PRESETS.map((p, i) => `<button class="kbtn kcp" data-i="${i}">${p.n}</button>`).join('')}</div>
+  </div>`;
+}
+
 function renderKeys() {
   const box = $p('#pKeys');
   if (!box) return;
@@ -694,16 +824,16 @@ function renderKeys() {
     const cur = keyVal(keys, tL, c[ch.base] == null ? 0 : c[ch.base]);
     const dots = keys.map(k => {
       const near = Math.abs(k.t - tL) < 0.03;
-      return `<i class="kdot${near ? ' on' : ''}" data-ch="${ch.k}" data-t="${k.t}" title="${k.t.toFixed(2)}s → ${ch.fmt(k.v)}"></i>`;
+      const bez = isBez(k) ? ' bez' : '';
+      return `<i class="kdot${near ? ' on' : ''}${bez}" data-ch="${ch.k}" data-t="${k.t}" title="${k.t.toFixed(2)}s → ${ch.fmt(k.v)}${isBez(k) ? '（曲线）' : ''}"></i>`;
     }).join('');
     return `<div class="krow">
       <div class="kname">${ch.label}</div>
       <input type="range" class="kr" data-ch="${ch.k}" min="${ch.min}" max="${ch.max}" step="${ch.step}" value="${cur}">
       <span class="kval">${ch.fmt(cur)}</span>
-      <button class="kbtn" data-ch="${ch.k}" data-act="add">打点</button>
-      <button class="kbtn" data-ch="${ch.k}" data-act="clr" ${keys.length ? '' : 'disabled'}>清</button>
+      <div class="kacts"><button class="kbtn" data-ch="${ch.k}" data-act="add">打点</button><button class="kbtn" data-ch="${ch.k}" data-act="clr" ${keys.length ? '' : 'disabled'}>清</button><button class="kbtn kcurve" data-ch="${ch.k}" ${keys.length > 1 ? '' : 'disabled'}>曲线</button></div>
       <div class="kdots">${dots || '<em>无关键帧</em>'}</div>
-    </div>`;
+    </div>${QV_CURVE.ch === ch.k && keys.length > 1 ? curveBox(c, ch.k, keys, ch) : ''}`;
   }).join('');
 
   box.innerHTML = `
@@ -725,7 +855,7 @@ function renderKeys() {
       catch (e) { toast('没存上：' + e.message); }
     };
   });
-  box.querySelectorAll('.kbtn').forEach(el => {
+  box.querySelectorAll('.kbtn[data-act]').forEach(el => {
     const ch = el.dataset.ch, act = el.dataset.act;
     el.onclick = async () => {
       try {
@@ -741,9 +871,68 @@ function renderKeys() {
       } catch (e) { toast(e.message); }
     };
   });
+  box.querySelectorAll('.kcurve').forEach(el => {
+    el.onclick = () => {
+      QV_CURVE.ch = el.dataset.ch === QV_CURVE.ch ? null : el.dataset.ch;
+      QV_CURVE.seg = 0;
+      renderKeys();
+    };
+  });
   box.querySelectorAll('.kdot').forEach(el => {
     el.onclick = () => { try { seekTo(c.start + (+el.dataset.t)); } catch (e) { } };
   });
+
+  /* 曲线编辑器的事件 */
+  const cb = box.querySelector('.kcurvebox');
+  if (cb) {
+    const ch = cb.dataset.ch;
+    const keys = (kt[ch] || []).slice().sort((a, b) => a.t - b.t);
+    const segSel = cb.querySelector('#kcSeg');
+    if (segSel) segSel.onchange = () => { QV_CURVE.seg = +segSel.value; renderKeys(); };
+    const close = cb.querySelector('[data-close]');
+    if (close) close.onclick = () => { QV_CURVE.ch = null; renderKeys(); };
+
+    const vals = () => ['kcX1', 'kcY1', 'kcX2', 'kcY2'].map(id => +cb.querySelector('#' + id).value);
+    const redraw = () => {
+      const g = vals();
+      const sv = curveSvg(g);
+      cb.querySelector('.kcpath').setAttribute('d', sv.d);
+      const cs = cb.querySelectorAll('.kchandle');
+      const lines = cb.querySelectorAll('.kcline');
+      if (lines.length === 2) {
+        lines[0].setAttribute('d', sv.h1);
+        lines[1].setAttribute('d', sv.h2);
+      }
+      if (cs.length === 2) {
+        cs[0].setAttribute('cx', sv.p1[0].toFixed(1)); cs[0].setAttribute('cy', sv.p1[1].toFixed(1));
+        cs[1].setAttribute('cx', sv.p2[0].toFixed(1)); cs[1].setAttribute('cy', sv.p2[1].toFixed(1));
+      }
+    };
+    ['kcX1', 'kcY1', 'kcX2', 'kcY2'].forEach(id => {
+      const el = cb.querySelector('#' + id);
+      if (!el) return;
+      el.oninput = () => {
+        const v = cb.querySelector('#' + id + 'v');
+        if (v) v.textContent = (+el.value).toFixed(2);
+        redraw();
+      };
+      el.onchange = async () => {
+        try { await applyCurve(c, ch, QV_CURVE.seg, vals(), 'bezier'); }
+        catch (e) { toast(e.message); }
+      };
+    });
+    cb.querySelectorAll('.kcp').forEach(btn => {
+      btn.onclick = async () => {
+        const p = CURVE_PRESETS[+btn.dataset.i];
+        try {
+          if (p.e === 'linear') await applyCurve(c, ch, QV_CURVE.seg, [0, 0, 1, 1], 'linear');
+          else await applyCurve(c, ch, QV_CURVE.seg, p.p, 'bezier');
+          toast('这段改成「' + p.n + '」');
+        } catch (e) { toast(e.message); }
+      };
+    });
+  }
+
   const clr = $p('#kClearAll');
   if (clr) clr.onclick = async () => {
     try {
