@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.1.0**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.1.1**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.1.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 19.2 MB |
-| `QuiddreVideo-2.1.0-win-x64-setup.exe` | Windows 64 位安装版 | 19.3 MB |
-| `QuiddreVideo-2.1.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.8 MB |
-| `QuiddreVideo-2.1.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.1.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg | 20.2 MB |
-| `QuiddreVideo-2.1.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 28.4 MB |
-| `QuiddreVideo-2.1.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.57 MB |
-| `QuiddreVideo-2.1.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.73 MB |
+| `QuiddreVideo-2.1.1-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 24.3 MB |
+| `QuiddreVideo-2.1.1-win-x64-setup.exe` | Windows 64 位安装版 | 24.4 MB |
+| `QuiddreVideo-2.1.1-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 36.5 MB |
+| `QuiddreVideo-2.1.1-win-x86-setup.exe` | Windows 32 位安装版 | 36.6 MB |
+| `QuiddreVideo-2.1.1-linux-x64.deb` | Linux 完整版，自带 ffmpeg | 21.2 MB |
+| `QuiddreVideo-2.1.1-linux-x64.tar.gz` | Linux 完整版，解压运行 | 29.8 MB |
+| `QuiddreVideo-2.1.1-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.60 MB |
+| `QuiddreVideo-2.1.1-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.78 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积大是因为里面塞的是真正的 32 位 ffmpeg，纯 32 位系统只能用这个。
 
@@ -229,9 +229,18 @@ QuiddreVideo.exe --selftest
 - 素材文件被移动或删除后不会自动找回：素材库会标红"文件缺失"，导出前会提示
 - 语音转字幕需要先下载 Whisper 模型（约 142MB），首次使用在 AI 工具里点下载
 - 只做了中文界面、中文默认字体（黑体）
-- 32 位包内置 32 位 ffmpeg，包体比 64 位大（约 34MB 对 19MB）：32 位 ffmpeg 本身就被 UPX 压不动
+- 32 位包内置 32 位 ffmpeg，包体比 64 位大（约 36MB 对 24MB）：32 位 ffmpeg 本身就被 UPX 压不动
+- 64 位包从 2.1.1 起换成全功能 ffmpeg（带 libx264/libx265/aac），比 2.1.0 大约 5MB；少功能的老精简版不再内置
 
 ## 更新记录
+
+**2.1.1**
+- 加：关键帧缓动升级成可编辑的贝塞尔曲线。每个关键帧可带四个控制点（x1/y1/x2/y2），网页版「动效」页每条通道后面多一个「曲线」按钮，点开是可视曲线编辑：拖四个滑杆改控制点，六个预设一键套（线性 / 缓入 / 缓出 / 进出 / 回弹 / 急停）
+- 加：回弹这类过冲曲线现在是对的。y 轴画布范围放到 -0.6～2.0，曲线冲出 0～1 区间也看得见，不会被裁掉
+- 加：桌面版（WPF）也有了关键帧面板，位置 X/Y、缩放、旋转、音量五条通道直接在右侧面板打点，缓动五档可选，回弹写死标准控制点
+- 改：缓动挂在「段起点」那个关键帧上，和剪映、PS 的习惯一致；导出时把贝塞尔离散成 41 点做四次多项式最小二乘拟合，ffmpeg 只算一个四项多项式，预览仍是精确二分求解
+- 修：Linux 便携包（tar.gz）启动脚本原来写死 `/opt` 路径，解压后跑不起来；改成按自身路径定位
+- 注：贝塞尔控制点 x 夹在 0～1 保证时间单调，y 放宽到 -1.5～2.5 留出过冲空间
 
 **2.1.0**
 - 加：关键帧。位置 X、位置 Y、缩放、旋转、音量五条通道都能打点，每点可选缓动曲线（线性/缓入/缓出/进出），预览与成片走同一套求值代码，看到什么就出什么

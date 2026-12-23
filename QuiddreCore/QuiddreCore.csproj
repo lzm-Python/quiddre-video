@@ -14,7 +14,8 @@
     <DefineConstants>$(DefineConstants);QUIDDRE_CORE</DefineConstants>
   </PropertyGroup>
 
-  <ItemGroup>
+  <!-- Windows 本地：QuiddreCore 与 QuiddreVideo 工程并排 -->
+  <ItemGroup Condition="Exists('..\QuiddreVideo\Models.cs')">
     <Compile Include="..\QuiddreVideo\Models.cs" Link="Shared\Models.cs" />
     <Compile Include="..\QuiddreVideo\KeyAnim.cs" Link="Shared\KeyAnim.cs" />
     <Compile Include="..\QuiddreVideo\ProjectStore.cs" Link="Shared\ProjectStore.cs" />
@@ -24,6 +25,25 @@
     <Compile Include="..\QuiddreVideo\AiTools.cs" Link="Shared\AiTools.cs" />
     <Compile Include="..\QuiddreVideo\Presets.cs" Link="Shared\Presets.cs" />
     <Compile Include="..\QuiddreVideo\SelfTest.cs" Link="Shared\SelfTest.cs" />
+    <Compile Include="..\QuiddreVideo\Qvd.cs" Link="Shared\Qvd.cs" />
+    <Compile Include="..\QuiddreVideo\EditorApi.cs" Link="Shared\EditorApi.cs" />
+    <Compile Include="..\QuiddreVideo\Studio.cs" Link="Shared\Studio.cs" />
+  </ItemGroup>
+
+  <!-- 仓库根平铺：源码就在上一级目录（Linux 版按这个结构构建） -->
+  <ItemGroup Condition="!Exists('..\QuiddreVideo\Models.cs')">
+    <Compile Include="../Models.cs" Link="Shared/Models.cs" />
+    <Compile Include="../KeyAnim.cs" Link="Shared/KeyAnim.cs" />
+    <Compile Include="../ProjectStore.cs" Link="Shared/ProjectStore.cs" />
+    <Compile Include="../GraphBuilder.cs" Link="Shared/GraphBuilder.cs" />
+    <Compile Include="../Ffmpeg.cs" Link="Shared/Ffmpeg.cs" />
+    <Compile Include="../ApiServer.cs" Link="Shared/ApiServer.cs" />
+    <Compile Include="../AiTools.cs" Link="Shared/AiTools.cs" />
+    <Compile Include="../Presets.cs" Link="Shared/Presets.cs" />
+    <Compile Include="../SelfTest.cs" Link="Shared/SelfTest.cs" />
+    <Compile Include="../Qvd.cs" Link="Shared/Qvd.cs" />
+    <Compile Include="../EditorApi.cs" Link="Shared/EditorApi.cs" />
+    <Compile Include="../Studio.cs" Link="Shared/Studio.cs" />
   </ItemGroup>
 
   <ItemGroup>
