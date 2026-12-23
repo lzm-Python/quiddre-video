@@ -135,8 +135,25 @@ namespace Quiddre
     {
         public double T { get; set; }
         public double V { get; set; }
-        /// <summary>linear / in（加速）/ out（减速）/ inout（两头慢）。</summary>
+        /// <summary>linear / in（加速）/ out（减速）/ inout（两头慢）/ bezier（用下面四个控制点）。</summary>
         public string Ease { get; set; } = "linear";
+        /// <summary>
+        /// 贝塞尔控制点，取值 0~1，跟 CSS cubic-bezier 一个意思：
+        /// 起点(0,0) → (X1,Y1) → (X2,Y2) → 终点(1,1)，横轴是时间进度，纵轴是数值进度。
+        /// 四个都为空时走 Ease 预设，老工程不受影响。
+        /// </summary>
+        public double? X1 { get; set; }
+        public double? Y1 { get; set; }
+        public double? X2 { get; set; }
+        public double? Y2 { get; set; }
+
+        [JsonIgnore]
+        public bool IsBezier => X1.HasValue && Y1.HasValue && X2.HasValue && Y2.HasValue;
+
+        public Keyframe Dup() => new Keyframe
+        {
+            T = T, V = V, Ease = Ease, X1 = X1, Y1 = Y1, X2 = X2, Y2 = Y2
+        };
     }
 
     /// <summary>片段上的关键帧通道。用固定字段而不是字典，JSON 好看，前端也好写。</summary>
@@ -155,12 +172,12 @@ namespace Quiddre
 
         public KeyTrack Copy() => new KeyTrack
         {
-            X = X == null ? null : X.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
-            Y = Y == null ? null : Y.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
-            Rotation = Rotation == null ? null : Rotation.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
-            Scale = Scale == null ? null : Scale.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
-            Volume = Volume == null ? null : Volume.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
-            Opacity = Opacity == null ? null : Opacity.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
+            X = X == null ? null : X.Select(k => k.Dup()).ToList(),
+            Y = Y == null ? null : Y.Select(k => k.Dup()).ToList(),
+            Rotation = Rotation == null ? null : Rotation.Select(k => k.Dup()).ToList(),
+            Scale = Scale == null ? null : Scale.Select(k => k.Dup()).ToList(),
+            Volume = Volume == null ? null : Volume.Select(k => k.Dup()).ToList(),
+            Opacity = Opacity == null ? null : Opacity.Select(k => k.Dup()).ToList(),
         };
     }
 
