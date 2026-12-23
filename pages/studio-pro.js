@@ -613,3 +613,273 @@ setInterval(async () => {
   toast('已切到工程：' + (st.project?.name || '未命名'));
   setTimeout(() => location.reload(), 500);
 }, 2500);
+
+/* ═══════════════════════════════════════════════════════════
+   2.1.0：关键帧 / 节拍卡点 / 文稿剪辑
+   这一层全是加法，不改 studio.js 里任何一条老逻辑。
+   ═══════════════════════════════════════════════════════════ */
+
+const KEY_CH = [
+  { k: 'x', label: '位置 X', base: 'x', min: -1920, max: 1920, step: 1, fmt: v => String(Math.round(v)) },
+  { k: 'y', label: '位置 Y', base: 'y', min: -1920, max: 1920, step: 1, fmt: v => String(Math.round(v)) },
+  { k: 'scale', label: '缩放', base: 'scale', min: 0.1, max: 3, step: 0.01, fmt: v => v.toFixed(2) },
+  { k: 'rotation', label: '旋转', base: 'rotation', min: -180, max: 180, step: 1, fmt: v => String(Math.round(v)) },
+  { k: 'volume', label: '音量', base: 'volume', min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) }
+];
+
+function easeN(e, p) {
+  p = Math.max(0, Math.min(1, p));
+  if (e === 'in') return p * p;
+  if (e === 'out') return 1 - (1 - p) * (1 - p);
+  if (e === 'inout') return p * p * (3 - 2 * p);
+  return p;
+}
+
+/* 跟后端 KeyAnim.Eval 一模一样的一套，预览才不会跟成片打架 */
+function keyVal(keys, t, fallback) {
+  if (!keys || !keys.length) return fallback == null ? 0 : fallback;
+  const ks = keys.slice().sort((a, b) => a.t - b.t);
+  if (ks.length === 1) return ks[0].v;
+  if (t <= ks[0].t) return ks[0].v;
+  const last = ks[ks.length - 1];
+  if (t >= last.t) return last.v;
+  for (let i = 0; i < ks.length - 1; i++) {
+    const a = ks[i], b = ks[i + 1];
+    if (t >= a.t && t <= b.t) {
+      const span = b.t - a.t;
+      if (span < 1e-6) return b.v;
+      return a.v + (b.v - a.v) * easeN(a.ease, (t - a.t) / span);
+    }
+  }
+  return last.v;
+}
+
+/* 只换数据不重画时间线，打点的时候界面不会闪 */
+async function refreshSoft() {
+  const st = await api('/api/state');
+  S.tl = st.timeline;
+  S.mats = st.materials;
+}
+
+async function setKeyVal(c, ch, t, v) {
+  const kt = c.keys || (c.keys = {});
+  const arr = (kt[ch] || []).map(k => ({ t: k.t, v: k.v, ease: k.ease || 'linear' }));
+  // 第一次打点顺手把 0 秒也钉住，否则整段都被这一个值带跑
+  if (arr.length === 0) {
+    const base = KEY_CH.find(x => x.k === ch);
+    arr.push({ t: 0, v: c[base ? base.base : ch] == null ? v : c[base ? base.base : ch], ease: 'linear' });
+  }
+  const i = arr.findIndex(k => Math.abs(k.t - t) < 0.03);
+  if (i >= 0) arr[i].v = v;
+  else arr.push({ t: Math.round(t * 1000) / 1000, v, ease: 'linear' });
+  arr.sort((a, b) => a.t - b.t);
+  await api('/api/clip/keys', { id: c.id, channel: ch, keys: arr });
+  await refreshSoft();
+  try { invalidatePreview(); } catch (e) { }
+  renderKeys();
+}
+
+function renderKeys() {
+  const box = $p('#pKeys');
+  if (!box) return;
+  const c = sel();
+  if (!c) { box.innerHTML = '<div class="empty-tip">选中时间线上的片段</div>'; return; }
+  if (c.kind === 2) { box.innerHTML = '<div class="empty-tip">音频片段只能做音量关键帧，选中它试试「音量」那一条</div>'; }
+  const tL = Math.max(0, Math.min(c.duration, (S.t || 0) - c.start));
+  const inRange = (S.t >= c.start - 0.02 && S.t <= c.start + c.duration + 0.02);
+  const kt = c.keys || {};
+
+  const rows = KEY_CH.map(ch => {
+    const keys = (kt[ch.k] || []).slice().sort((a, b) => a.t - b.t);
+    const cur = keyVal(keys, tL, c[ch.base] == null ? 0 : c[ch.base]);
+    const dots = keys.map(k => {
+      const near = Math.abs(k.t - tL) < 0.03;
+      return `<i class="kdot${near ? ' on' : ''}" data-ch="${ch.k}" data-t="${k.t}" title="${k.t.toFixed(2)}s → ${ch.fmt(k.v)}"></i>`;
+    }).join('');
+    return `<div class="krow">
+      <div class="kname">${ch.label}</div>
+      <input type="range" class="kr" data-ch="${ch.k}" min="${ch.min}" max="${ch.max}" step="${ch.step}" value="${cur}">
+      <span class="kval">${ch.fmt(cur)}</span>
+      <button class="kbtn" data-ch="${ch.k}" data-act="add">打点</button>
+      <button class="kbtn" data-ch="${ch.k}" data-act="clr" ${keys.length ? '' : 'disabled'}>清</button>
+      <div class="kdots">${dots || '<em>无关键帧</em>'}</div>
+    </div>`;
+  }).join('');
+
+  box.innerHTML = `
+    <div class="sect">关键帧 · ${esc(c.name || CLIP_KIND[c.kind] || '')}</div>
+    <div class="khint">播放头在片段内 <b>${tL.toFixed(2)}s</b>${inRange ? '' : '（不在片段范围，先挪播放头）'}。拖滑杆会顺手在当前时刻打一个点。</div>
+    ${rows}
+    <div class="btnrow"><button class="btn ghost" id="kClearAll">清空这个片段的全部关键帧</button></div>
+    <div class="khint">位置 / 缩放 / 旋转作用于画面，音量作用于声音。预览和成片走同一套曲线。</div>`;
+
+  box.querySelectorAll('.kr').forEach(el => {
+    const ch = el.dataset.ch;
+    el.oninput = () => {
+      const sp = el.parentElement.querySelector('.kval');
+      const spec = KEY_CH.find(x => x.k === ch);
+      if (sp) sp.textContent = spec.fmt(+el.value);
+    };
+    el.onchange = async () => {
+      try { await setKeyVal(c, ch, tL, +el.value); }
+      catch (e) { toast('没存上：' + e.message); }
+    };
+  });
+  box.querySelectorAll('.kbtn').forEach(el => {
+    const ch = el.dataset.ch, act = el.dataset.act;
+    el.onclick = async () => {
+      try {
+        if (act === 'add') {
+          const spec = KEY_CH.find(x => x.k === ch);
+          const cur = keyVal(kt[ch], tL, c[spec.base] == null ? 0 : c[spec.base]);
+          await setKeyVal(c, ch, tL, cur);
+          toast('已在 ' + tL.toFixed(2) + 's 打点');
+        } else {
+          await api('/api/clip/keys', { id: c.id, channel: ch, keys: [] });
+          await refreshSoft(); renderKeys(); invalidatePreview();
+        }
+      } catch (e) { toast(e.message); }
+    };
+  });
+  box.querySelectorAll('.kdot').forEach(el => {
+    el.onclick = () => { try { seekTo(c.start + (+el.dataset.t)); } catch (e) { } };
+  });
+  const clr = $p('#kClearAll');
+  if (clr) clr.onclick = async () => {
+    try {
+      for (const ch of KEY_CH) await api('/api/clip/keys', { id: c.id, channel: ch.k, keys: [] });
+      await refreshSoft(); renderKeys(); invalidatePreview();
+      toast('关键帧清空了');
+    } catch (e) { toast(e.message); }
+  };
+}
+
+/* ───────── 文稿剪辑 ───────── */
+
+function tt(sec) {
+  sec = Math.max(0, sec || 0);
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+
+let docTimer = null;
+async function renderDoc() {
+  const box = $p('#pDoc');
+  if (!box) return;
+  box.innerHTML = '<div class="empty-tip">读取字幕…</div>';
+  let r;
+  try { r = await api('/api/text/list'); }
+  catch (e) { box.innerHTML = '<div class="empty-tip">' + esc(e.message) + '</div>'; return; }
+  if (!r.count) {
+    box.innerHTML = '<div class="empty-tip">这条时间线上还没有字幕。<br>用「工具 → 语音转字幕」生成，或者点时间线上方的 ＋文字 手打一句。</div>';
+    return;
+  }
+  box.innerHTML = `<div class="sect">共 ${r.count} 句</div>
+    <div class="khint">改字直接生效。点左边的时刻能跳过去。删掉一句，同一轨后面的字幕自动往前补。</div>
+    ${r.items.map(it => `
+      <div class="docrow">
+        <div class="dochead">
+          <span class="doct" data-t="${it.start}">${tt(it.start)}</span>
+          <span class="docd">${it.dur.toFixed(2)}s</span>
+          <button class="docdel" data-id="${it.id}">删这句</button>
+        </div>
+        <textarea class="doctx" data-id="${it.id}" rows="2">${esc(it.text)}</textarea>
+      </div>`).join('')}`;
+
+  box.querySelectorAll('.doct').forEach(el => {
+    el.onclick = () => { try { seekTo(+el.dataset.t + 0.02); } catch (e) { } };
+  });
+  box.querySelectorAll('.doctx').forEach(el => {
+    el.oninput = () => {
+      const id = el.dataset.id;
+      clearTimeout(docTimer);
+      docTimer = setTimeout(async () => {
+        try { await api('/api/text/set', { id, text: el.value }); await refreshSoft(); invalidatePreview(); }
+        catch (e) { toast('没存上：' + e.message); }
+      }, 400);
+    };
+  });
+  box.querySelectorAll('.docdel').forEach(el => {
+    el.onclick = async () => {
+      const id = el.dataset.id;
+      if (!confirm('删掉这一句，同一轨后面的字幕往前补？')) return;
+      try {
+        const r2 = await api('/api/text/ripple', { id });
+        S.tl = r2.timeline;
+        renderTL(); renderKeys(); renderDoc();
+        invalidatePreview();
+        toast('删掉一句，后面提前了 ' + (r2.shift || 0).toFixed(2) + 's');
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
+
+/* ───────── 节拍卡点 ───────── */
+
+S.beats = null;
+
+(function bindBeats() {
+  const ba = $p('#btnBeats'), bc = $p('#btnBeatCut'), info = $p('#beatInfo');
+  if (!ba || !bc) return;
+  ba.onclick = async () => {
+    const c = sel();
+    info.textContent = '正在听…';
+    ba.disabled = true;
+    try {
+      const q = c && c.materialId ? ('?materialId=' + encodeURIComponent(c.materialId)) : '';
+      const r = await api('/api/audio/beats' + q);
+      S.beats = r.beats || [];
+      if (!r.count) {
+        info.textContent = '这段没听出明显的重音，换一段节奏清楚的音频试试。';
+        bc.disabled = true;
+      } else {
+        const gaps = [];
+        for (let i = 1; i < S.beats.length; i++) gaps.push(S.beats[i] - S.beats[i - 1]);
+        const avg = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : 0;
+        info.textContent = `${r.name || '素材'}：找到 ${r.count} 个重音，平均间隔 ${avg.toFixed(2)}s` +
+          (avg > 0.05 ? `（约 ${Math.round(60 / avg)} BPM）` : '');
+        bc.disabled = !sel();
+      }
+    } catch (e) { info.textContent = '没分析成：' + e.message; bc.disabled = true; }
+    ba.disabled = false;
+  };
+  bc.onclick = async () => {
+    const c = sel();
+    if (!c) return toast('先选中要切的片段');
+    if (!S.beats || !S.beats.length) return toast('先点「分析节拍」');
+    const sp = Math.max(0.1, c.speed || 1);
+    const times = S.beats
+      .map(t => c.start + (t - (c.in || 0)) / sp)
+      .filter(t => t > c.start + 0.05 && t < c.start + c.duration - 0.05);
+    if (!times.length) return toast('这些重音点都不在这个片段里，先把播放头挪到有声音的地方或换个片段');
+    bc.disabled = true;
+    try {
+      const r = await api('/api/clip/beatcut', { id: c.id, times });
+      S.tl = r.timeline;
+      renderTL(); renderKeys();
+      invalidatePreview();
+      toast('按节拍切成了 ' + r.pieces + ' 段');
+    } catch (e) { toast(e.message); }
+    bc.disabled = false;
+  };
+})();
+
+/* 切页签时把两个新面板刷一遍（studio.js 的 tab 是 onclick 绑的，这里挂在冒泡上） */
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.tabs button');
+  if (!b) return;
+  const p = b.dataset.pane;
+  if (p === 'keys') setTimeout(renderKeys, 0);
+  if (p === 'doc') setTimeout(renderDoc, 0);
+});
+
+/* 选中片段或播放头一动，动效面板就跟着更新 */
+(function watchSel() {
+  const old = window.renderProps;
+  if (typeof old !== 'function') return;
+  window.renderProps = function () {
+    const r = old.apply(this, arguments);
+    try { if ($p('#pane-keys') && $p('#pane-keys').classList.contains('on')) renderKeys(); } catch (e) { }
+    return r;
+  };
+})();

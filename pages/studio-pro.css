@@ -125,3 +125,62 @@ html[data-theme="light"] #cmdMask { background: rgba(58, 48, 30, .22); }
   #projName { display: none; }
   .pages button { padding: 5px 8px; }
 }
+
+/* ═══════════════ 2.1.0 关键帧 / 文稿 ═══════════════ */
+.khint { color: var(--dim2); font-size: 11px; line-height: 1.55; margin: 2px 0 10px; }
+.khint b { color: var(--gold); font-weight: 600; }
+
+.krow {
+  display: grid;
+  grid-template-columns: 46px 1fr 38px auto auto;
+  grid-template-areas: "name rng val add clr" "dots dots dots dots dots";
+  gap: 4px 6px; align-items: center;
+  padding: 7px 8px; margin-bottom: 6px;
+  background: var(--chip); border: 1px solid var(--line); border-radius: var(--r-sm);
+}
+.kname { grid-area: name; font-size: 11.5px; color: var(--dim); white-space: nowrap; }
+.kr { grid-area: rng; width: 100%; accent-color: var(--gold); height: 16px; }
+.kval { grid-area: val; font-size: 11px; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.kbtn {
+  grid-area: auto; padding: 2px 7px; font-size: 10.5px; cursor: pointer;
+  background: transparent; color: var(--dim); border: 1px solid var(--line2);
+  border-radius: 5px; transition: .13s;
+}
+.kbtn:hover:not(:disabled) { color: var(--gold); border-color: var(--gold2); background: var(--gold-soft); }
+.kbtn:disabled { opacity: .35; cursor: default; }
+.kdots {
+  grid-area: dots; display: flex; align-items: center; gap: 3px;
+  min-height: 12px; flex-wrap: wrap;
+}
+.kdots em { font-style: normal; color: var(--dim2); font-size: 10px; }
+.kdot {
+  width: 7px; height: 7px; border-radius: 2px; cursor: pointer;
+  background: var(--dim2); transform: rotate(45deg); transition: .13s;
+}
+.kdot:hover { background: var(--text); }
+.kdot.on { background: var(--gold); box-shadow: 0 0 0 2px var(--gold-soft); }
+
+.docrow {
+  margin-bottom: 8px; padding: 8px 9px;
+  background: var(--chip); border: 1px solid var(--line); border-radius: var(--r-sm);
+}
+.dochead { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+.doct {
+  font-size: 11px; color: var(--gold); cursor: pointer;
+  font-variant-numeric: tabular-nums; padding: 1px 5px;
+  border-radius: 4px; background: var(--gold-soft);
+}
+.doct:hover { text-decoration: underline; }
+.docd { font-size: 10.5px; color: var(--dim2); }
+.docdel {
+  margin-left: auto; padding: 2px 7px; font-size: 10.5px; cursor: pointer;
+  background: transparent; color: var(--dim2); border: 1px solid var(--line2); border-radius: 5px;
+}
+.docdel:hover { color: var(--red); border-color: var(--red); }
+.doctx {
+  width: 100%; box-sizing: border-box; resize: vertical;
+  background: var(--input); color: var(--text); border: 1px solid var(--line);
+  border-radius: 5px; padding: 5px 7px; font-size: 12px; line-height: 1.5;
+  font-family: inherit; outline: none;
+}
+.doctx:focus { border-color: var(--gold2); }

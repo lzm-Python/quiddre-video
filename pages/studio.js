@@ -915,6 +915,10 @@ $('#btnExport').onclick = () => {
       <option value="">默认</option><option value="ultrafast">最快，体积大</option>
       <option value="fast">快</option><option value="medium">均衡</option><option value="slow">慢，体积小</option>
     </select></div>
+    <div class="row"><label>硬件编码</label><select id="eHw"><option value="">不用（软编 libx264）</option></select></div>
+    <div class="chiprow" style="margin-top:2px">
+      <div class="chip on" id="eLoud" title="把整体响度对齐到短视频平台常用的 -14 LUFS，上传后不会被压得忽大忽小">响度对齐 −14 LUFS</div>
+    </div>
     <div class="sect">一次出多画幅（勾上就按顺序各出一条）</div>
     <div class="chiprow" id="eRatios">
       <div class="chip" data-r="9:16">9:16 竖</div>
@@ -932,7 +936,19 @@ $('#btnExport').onclick = () => {
     { t: '开始导出', cls: 'btn gold', id: 'eGo' }
   ]);
   $$('#eRatios .chip').forEach(ch => ch.onclick = () => ch.classList.toggle('on'));
+  $('#eLoud').onclick = () => $('#eLoud').classList.toggle('on');
   $$('#mFooter .btn')[1].onclick = () => batchDialog();
+
+  // 硬件编码只列出这台机器真能编的，探测要试编两帧，放到后台做，探测完再填进去
+  api('/api/hw').then(h => {
+    const sel = $('#eHw'); if (!sel) return;
+    (h.list || []).forEach(k => {
+      const o = document.createElement('option');
+      o.value = k;
+      o.textContent = k === 'nv' ? 'NVIDIA NVENC（快很多）' : (k === 'qsv' ? 'Intel QuickSync（快很多）' : 'AMD AMF（快很多）');
+      sel.appendChild(o);
+    });
+  }).catch(() => { });
 
   $('#eGo').onclick = async () => {
     const go = $('#eGo'); go.disabled = true;
@@ -942,6 +958,8 @@ $('#btnExport').onclick = () => {
     const br = Math.round(+$('#eBr').value || 0);
     const preset = $('#ePreset').value;
     const gif = $('#eFmt').value === 'gif';
+    const loudnorm = $('#eLoud').classList.contains('on');
+    const hw = $('#eHw').value || '';
     const ratios = $$('#eRatios .chip.on').map(x => x.dataset.r);
     const out = $('#eOut').value.trim();
     try {
@@ -959,7 +977,7 @@ $('#btnExport').onclick = () => {
         }
         renderTL();
       } else {
-        const r = await api('/api/render', { out: out || undefined, fps, bitrate: br, preset, gif });
+        const r = await api('/api/render', { out: out || undefined, fps, bitrate: br, preset, gif, loudnorm, hw });
         const job = await pollJob(r.jobId, p => { bar.firstElementChild.style.width = p + '%'; msg.textContent = '导出中 ' + Math.round(p) + '%'; });
         if (job.state === 'done') {
           msg.innerHTML = `完成：<a href="/api/file?path=${encodeURIComponent(job.file)}" download style="color:var(--gold)">下载 ${esc((job.file || '').split(/[\\/]/).pop())}</a>（${(job.elapsed || 0).toFixed(1)}s）`;

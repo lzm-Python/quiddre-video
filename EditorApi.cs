@@ -192,6 +192,15 @@ namespace Quiddre
                     // 2.0.0：.qvd 单文件工程
                     case "POST /pack": PackArchive(client, body); return true;
                     case "GET /qvd/info": QvdInfo(client, query); return true;
+
+                    // 2.1.0：关键帧、节拍卡点、文稿剪辑、硬件编码
+                    case "POST /clip/keys": ClipKeys(client, body); return true;
+                    case "GET /audio/beats": AudioBeats(client, query); return true;
+                    case "POST /clip/beatcut": BeatCut(client, body); return true;
+                    case "GET /text/list": TextList(client); return true;
+                    case "POST /text/set": TextSet(client, body); return true;
+                    case "POST /text/ripple": TextRipple(client, body); return true;
+                    case "GET /hw": HwEncoders(client); return true;
                 }
                 return false;
             }
@@ -594,6 +603,14 @@ namespace Quiddre
                 clip.Duration = Math.Max(0.05, clip.Duration);
                 clip.Start = Math.Max(0, clip.Start);
 
+                // 前端整体回传片段时常常不带 keys，这时保留原有关键帧，
+                // 否则用户只是拖一下位置，动画就被抹掉了
+                if (clip.Keys == null)
+                {
+                    var prev = ctx.Timeline.FindClip(clip.Id);
+                    if (prev?.Keys != null) clip.Keys = prev.Keys;
+                }
+
                 Track target = ctx.Timeline.Tracks.FirstOrDefault(t => t.Id == req.TrackId);
                 if (target == null)
                     target = clip.Kind == ClipKind.Audio || clip.Kind == ClipKind.Text
@@ -950,8 +967,13 @@ namespace Quiddre
         static ExportOptions ToOpt(RenderReq r)
         {
             if (r == null) return null;
-            if (r.Bitrate <= 0 && string.IsNullOrWhiteSpace(r.Preset) && !r.Gif && r.Fps <= 0) return null;
-            return new ExportOptions { BitrateKbps = r.Bitrate, Preset = r.Preset, Gif = r.Gif, Fps = r.Fps };
+            if (r.Bitrate <= 0 && string.IsNullOrWhiteSpace(r.Preset) && !r.Gif && r.Fps <= 0
+                && !r.Loudnorm && string.IsNullOrWhiteSpace(r.Hw)) return null;
+            return new ExportOptions
+            {
+                BitrateKbps = r.Bitrate, Preset = r.Preset, Gif = r.Gif, Fps = r.Fps,
+                Loudnorm = r.Loudnorm, Hw = r.Hw
+            };
         }
 
         /// <summary>定格：把当前时刻的画面抽成一张图，做成默认 3 秒的片段。剪映里要先导出图片再导入，这里一步。</summary>
@@ -1424,7 +1446,7 @@ namespace Quiddre
                 {
                     var path = req?.Path;
                     if (string.IsNullOrWhiteSpace(path))
-                        path = Path.Combine(Path.GetDirectoryName(_root.TrimEnd('\\')), ctx.Project.Name + Qvd.Ext);
+                        path = Path.Combine(Path.GetDirectoryName(_root.TrimEnd('\\', '/')), ctx.Project.Name + Qvd.Ext);
                     if (!path.EndsWith(Qvd.Ext, StringComparison.OrdinalIgnoreCase)) path += Qvd.Ext;
                     Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
 
@@ -1468,6 +1490,279 @@ namespace Quiddre
                 ApiServer.Write(client, 200, new { ok = true, name = Qvd.ReadDisplayName(path), size = new FileInfo(path).Length, manifest });
             }
             catch (Exception ex) { ApiServer.Write(client, 400, new { ok = false, error = ex.Message }); }
+        }
+
+        // ───────────── 关键帧 / 节拍 / 文稿（2.1.0） ─────────────
+
+        /// <summary>给某个通道整条重写关键帧。传空数组就是清掉这个通道。</summary>
+        static void ClipKeys(TcpClient client, string body)
+        {
+            var req = Parse<KeysReq>(body);
+            if (req == null || string.IsNullOrWhiteSpace(req.Id))
+            {
+                ApiServer.Write(client, 400, new { ok = false, error = "缺少 id" });
+                return;
+            }
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var clip = ctx.Timeline.FindClip(req.Id);
+                if (clip == null) { ApiServer.Write(client, 404, new { ok = false, error = "没找到片段" }); return; }
+
+                var kt = clip.KeysOr();
+                var clean = KeyAnim.Clean(req.Keys, Math.Max(0.05, clip.Duration));
+                switch ((req.Channel ?? "").Trim().ToLowerInvariant())
+                {
+                    case "x": kt.X = clean; break;
+                    case "y": kt.Y = clean; break;
+                    case "rotation": kt.Rotation = clean; break;
+                    case "scale": kt.Scale = clean; break;
+                    case "volume": kt.Volume = clean; break;
+                    default:
+                        ApiServer.Write(client, 400, new { ok = false, error = "通道只能是 x / y / rotation / scale / volume" });
+                        return;
+                }
+                // 六条通道全空就把整个对象摘掉，工程文件里不留下空壳
+                if (!kt.Any) clip.Keys = null;
+                Save();
+                ApiServer.Write(client, 200, new { ok = true, clip, keys = clip.Keys });
+            }
+        }
+
+        /// <summary>分析素材里的重音位置，给卡点用。不传素材就取时间线上第一段有声音的。</summary>
+        static void AudioBeats(TcpClient client, string query)
+        {
+            var ctx = Ctx();
+            var mid = Query(query, "materialId") ?? Query(query, "id");
+            MediaItem m = null;
+            lock (Gate)
+            {
+                m = ctx.FindMaterial(mid);
+                if (m == null)
+                    m = ctx.Materials.FirstOrDefault(x => x.HasAudio && File.Exists(x.Path));
+            }
+            if (m == null) { ApiServer.Write(client, 404, new { ok = false, error = "没有可分析的音频素材" }); return; }
+
+            double sens = 1.0;
+            double.TryParse(Query(query, "sensitivity") ?? "", System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out sens);
+            if (sens <= 0) sens = 1.0;
+
+            try
+            {
+                var beats = Ffmpeg.DetectBeats(m.Path, 0.22, sens);
+                ApiServer.Write(client, 200, new { ok = true, materialId = m.Id, name = m.Name, count = beats.Count, beats });
+            }
+            catch (Exception ex)
+            {
+                ApiServer.Write(client, 500, new { ok = false, error = ex.Message });
+            }
+        }
+
+        /// <summary>按一串绝对时间点把一个片段切成多段，一次请求切完，比前端来回打 split 稳。</summary>
+        static void BeatCut(TcpClient client, string body)
+        {
+            var req = Parse<BeatCutReq>(body);
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var clip = ctx.Timeline.FindClip(req?.Id);
+                if (clip == null) { ApiServer.Write(client, 404, new { ok = false, error = "没找到片段" }); return; }
+                Track track = null;
+                foreach (var t in ctx.Timeline.Tracks)
+                    if (t.Clips.Contains(clip)) { track = t; break; }
+                if (track == null) { ApiServer.Write(client, 404, new { ok = false, error = "片段不在任何轨道上" }); return; }
+
+                var cuts = (req.Times ?? new List<double>())
+                    .Where(t => t > clip.Start + 0.04 && t < clip.End - 0.04)
+                    .Distinct()
+                    .OrderBy(t => t)
+                    .ToList();
+                if (cuts.Count == 0)
+                {
+                    ApiServer.Write(client, 400, new { ok = false, error = "这些点都不落在片段中间" });
+                    return;
+                }
+
+                var bounds = new List<double> { clip.Start };
+                bounds.AddRange(cuts);
+                bounds.Add(clip.End);
+
+                var start0 = clip.Start;
+                var in0 = clip.In;
+                var speed = clip.Speed;
+                clip.Duration = Math.Round(bounds[1] - bounds[0], 3);
+
+                // 后面每一段都从原片段复制参数，源入点按倍速换算，切完画面才接得上
+                for (int i = 1; i < bounds.Count - 1; i++)
+                {
+                    var nc = clip.Clone();
+                    nc.Start = Math.Round(bounds[i], 3);
+                    nc.Duration = Math.Round(bounds[i + 1] - bounds[i], 3);
+                    nc.In = Math.Round(in0 + (bounds[i] - start0) * Math.Max(0.1, speed), 3);
+                    // 关键帧是相对片段起点的，切完要跟着平移，否则后半段会从动画中间开始
+                    if (nc.Keys != null)
+                    {
+                        var shift = bounds[i] - start0;
+                        foreach (var ch in new[] { nc.Keys.X, nc.Keys.Y, nc.Keys.Rotation, nc.Keys.Scale, nc.Keys.Volume })
+                            if (ch != null) foreach (var k in ch) k.T = k.T - shift;
+                        nc.Keys = new KeyTrack
+                        {
+                            X = KeyAnim.Clean(nc.Keys.X, nc.Duration),
+                            Y = KeyAnim.Clean(nc.Keys.Y, nc.Duration),
+                            Rotation = KeyAnim.Clean(nc.Keys.Rotation, nc.Duration),
+                            Scale = KeyAnim.Clean(nc.Keys.Scale, nc.Duration),
+                            Volume = KeyAnim.Clean(nc.Keys.Volume, nc.Duration)
+                        };
+                    }
+                    track.Clips.Add(nc);
+                }
+                if (clip.Keys != null && cuts.Count > 0)
+                {
+                    clip.Keys = new KeyTrack
+                    {
+                        X = KeyAnim.Clean(clip.Keys.X, clip.Duration),
+                        Y = KeyAnim.Clean(clip.Keys.Y, clip.Duration),
+                        Rotation = KeyAnim.Clean(clip.Keys.Rotation, clip.Duration),
+                        Scale = KeyAnim.Clean(clip.Keys.Scale, clip.Duration),
+                        Volume = KeyAnim.Clean(clip.Keys.Volume, clip.Duration)
+                    };
+                }
+                track.Clips = track.Clips.OrderBy(c => c.Start).ToList();
+                Save();
+                ApiServer.Write(client, 200, new { ok = true, pieces = bounds.Count - 1, timeline = ctx.Timeline });
+            }
+        }
+
+        static void TextList(TcpClient client)
+        {
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var items = new List<object>();
+                foreach (var t in ctx.Timeline.Tracks)
+                {
+                    if (t.Type != TrackType.Text && t.Type != TrackType.Video) continue;
+                    foreach (var c in t.Clips.Where(x => x.Kind == ClipKind.Text).OrderBy(x => x.Start))
+                        items.Add(new
+                        {
+                            id = c.Id,
+                            text = c.TextOr().Content ?? "",
+                            start = Math.Round(c.Start, 3),
+                            dur = Math.Round(c.Duration, 3),
+                            end = Math.Round(c.End, 3),
+                            trackId = t.Id,
+                            trackName = t.Name,
+                            hidden = t.Hidden
+                        });
+                }
+                ApiServer.Write(client, 200, new { ok = true, items, count = items.Count });
+            }
+        }
+
+        /// <summary>改一句字幕的文字。这是"文稿即时间线"的最小一步：改字立刻反映到画面。</summary>
+        static void TextSet(TcpClient client, string body)
+        {
+            var req = Parse<TextSetReq>(body);
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var clip = ctx.Timeline.FindClip(req?.Id);
+                if (clip == null || clip.Kind != ClipKind.Text)
+                {
+                    ApiServer.Write(client, 404, new { ok = false, error = "没找到字幕片段" });
+                    return;
+                }
+                clip.TextOr().Content = req.Text ?? "";
+                if (string.IsNullOrWhiteSpace(clip.Name)) clip.Name = "字幕";
+                Save();
+                ApiServer.Write(client, 200, new { ok = true, clip });
+            }
+        }
+
+        /// <summary>
+        /// 删掉一句字幕，同轨后面的整体前移，空出来的时间自动被后面的填上。
+        /// 文稿式剪辑的核心就是这一步：删一段文字，时间线跟着缩短。
+        /// </summary>
+        static void TextRipple(TcpClient client, string body)
+        {
+            var req = Parse<IdReq>(body);
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var clip = ctx.Timeline.FindClip(req?.Id);
+                if (clip == null) { ApiServer.Write(client, 404, new { ok = false, error = "没找到片段" }); return; }
+                Track track = null;
+                foreach (var t in ctx.Timeline.Tracks)
+                    if (t.Clips.Contains(clip)) { track = t; break; }
+
+                var gap = clip.Duration;
+                var cutStart = clip.Start;
+                var cutEnd = clip.End;
+                if (track != null)
+                {
+                    track.Clips.Remove(clip);
+                    // 只对"独立的"片段做波纹前移，挂在父片段下面的跟着父片段走，别乱动
+                    foreach (var c in track.Clips.Where(c => c.Start >= cutEnd - 0.001
+                             && string.IsNullOrWhiteSpace(c.ParentId)).ToList())
+                    {
+                        c.Start = Math.Max(0, Math.Round(c.Start - gap, 3));
+                    }
+                    track.Clips = track.Clips.OrderBy(c => c.Start).ToList();
+                }
+                // 被删字幕挂着的子片段一起清掉
+                foreach (var t in ctx.Timeline.Tracks)
+                    t.Clips.RemoveAll(c => c.ParentId == clip.Id);
+
+                Save();
+                ApiServer.Write(client, 200, new
+                {
+                    ok = true,
+                    removed = clip.Id,
+                    shift = Math.Round(gap, 3),
+                    from = Math.Round(cutStart, 3),
+                    to = Math.Round(cutEnd, 3),
+                    timeline = ctx.Timeline,
+                    length = ctx.Timeline.Length
+                });
+            }
+        }
+
+        static string _hwCache;
+
+        /// <summary>试探本机能不能硬编。只试编两帧，跑得通才算能用，光看编码器列表不算。</summary>
+        static void HwEncoders(TcpClient client)
+        {
+            lock (Gate)
+            {
+                if (_hwCache == null)
+                {
+                    var found = new List<string>();
+                    string enc = "";
+                    try { enc = Ffmpeg.RunCapture(Ffmpeg.Exe, new[] { "-hide_banner", "-encoders" }, 20000) ?? ""; } catch { }
+                    foreach (var pair in new[] { new[] { "nv", "h264_nvenc" }, new[] { "qsv", "h264_qsv" }, new[] { "amf", "h264_amf" } })
+                    {
+                        if (enc.IndexOf(pair[1], StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        try
+                        {
+                            var args = new[]
+                            {
+                                "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=25:d=0.2",
+                                "-frames:v", "2", "-c:v", pair[1], "-f", "null", "-"
+                            };
+                            if (Ffmpeg.RunExit(Ffmpeg.Exe, args, 25000) == 0) found.Add(pair[0]);
+                        }
+                        catch { }
+                    }
+                    _hwCache = string.Join(",", found);
+                }
+                ApiServer.Write(client, 200, new
+                {
+                    ok = true,
+                    list = _hwCache.Length == 0 ? new string[0] : _hwCache.Split(','),
+                    raw = _hwCache
+                });
+            }
         }
 
         // ───────────── 工具 ─────────────
@@ -1515,6 +1810,8 @@ namespace Quiddre
             public string Preset { get; set; }
             public bool Gif { get; set; }
             public double Fps { get; set; }
+            public bool Loudnorm { get; set; }
+            public string Hw { get; set; }
         }
         public class FreezeReq { public double T { get; set; } public double Duration { get; set; } public double Start { get; set; } public string TrackId { get; set; } }
         public class MultiReq { public List<string> Ratios { get; set; } public string Dir { get; set; } public int Bitrate { get; set; } public string Preset { get; set; } public double Fps { get; set; } }
@@ -1532,5 +1829,10 @@ namespace Quiddre
         public class FrameReq { public double T { get; set; } public int Width { get; set; } }
         public class SubtitleReq { public string MaterialId { get; set; } }
         public class TtsReq { public string Text { get; set; } public string Voice { get; set; } }
+
+        // 2.1.0
+        public class KeysReq { public string Id { get; set; } public string Channel { get; set; } public List<Keyframe> Keys { get; set; } }
+        public class BeatCutReq { public string Id { get; set; } public List<double> Times { get; set; } }
+        public class TextSetReq { public string Id { get; set; } public string Text { get; set; } }
     }
 }

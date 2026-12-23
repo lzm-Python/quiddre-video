@@ -77,8 +77,10 @@
       <div class="tabs">
         <button class="on" data-pane="base">基础</button>
         <button data-pane="color">调色</button>
+        <button data-pane="keys">动效</button>
         <button data-pane="text">文字</button>
         <button data-pane="fx">效果</button>
+        <button data-pane="doc">文稿</button>
         <button data-pane="ai">工具</button>
       </div>
       <div class="pane on" id="pane-base">
@@ -86,14 +88,21 @@
         <div id="pBase"><div class="empty-tip">选中时间线上的片段</div></div>
       </div>
       <div class="pane" id="pane-color"><div id="pColor"></div></div>
+      <div class="pane" id="pane-keys"><div id="pKeys"></div></div>
       <div class="pane" id="pane-text"><div id="pText"></div></div>
       <div class="pane" id="pane-fx"><div id="pFx"></div></div>
+      <div class="pane" id="pane-doc"><div id="pDoc"></div></div>
       <div class="pane" id="pane-ai">
         <div class="sect">智能工具</div>
         <div class="btnrow"><button class="btn gold" id="aiCleanup" title="按停顿切开，把静音段删掉">清理口播（去停顿）</button></div>
         <div class="btnrow"><button class="btn ghost" id="aiSilence">静音检测</button></div>
         <div class="btnrow"><button class="btn ghost" id="aiScenes">场景切点</button></div>
         <div class="btnrow"><button class="btn ghost" id="aiSub">语音转字幕</button></div>
+        <div class="hr"></div>
+        <div class="sect">按节拍切片</div>
+        <div class="btnrow"><button class="btn ghost" id="btnBeats" title="分析当前音频的重音位置，按重音把选中的片段切开">分析节拍</button></div>
+        <div id="beatInfo" style="color:var(--dim2);font-size:11px">还没分析。先选中一段带声音的片段。</div>
+        <div class="btnrow"><button class="btn ghost" id="btnBeatCut" disabled>按节拍切开</button></div>
         <div class="hr"></div>
         <div class="sect">配音（文字转语音）</div>
         <textarea id="ttsText" rows="3" placeholder="输入要念的文字"></textarea>

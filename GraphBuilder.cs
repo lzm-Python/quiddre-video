@@ -22,6 +22,10 @@ namespace Quiddre
         public bool Gif { get; set; }
         public double Fps { get; set; }             // > 0 时改输出帧率
         public int GifColors { get; set; } = 128;
+        /// <summary>响度对齐到短视频平台的 -14 LUFS，避免上传后被压得忽大忽小。</summary>
+        public bool Loudnorm { get; set; }
+        /// <summary>硬件编码：nv（NVIDIA）/ qsv（Intel）/ amf（AMD），空表示用 libx264。</summary>
+        public string Hw { get; set; }
     }
 
     public static class GraphBuilder
@@ -233,8 +237,7 @@ namespace Quiddre
                     sb.Append($",delogo=x={dx}:y={dy}:w={dw}:h={dh}");
                 }
 
-                var c = clip.ColorOr();
-                sb.Append(PresetChain(c.Preset));
+                var c = clip.ColorOr();                sb.Append(PresetChain(c.Preset));
                 if (Math.Abs(c.Brightness) > 0.001 || Math.Abs(c.Contrast - 1) > 0.001 || Math.Abs(c.Saturation - 1) > 0.001)
                     sb.Append($",eq=brightness={N(c.Brightness)}:contrast={N(c.Contrast)}:saturation={N(c.Saturation)}");
                 if (Math.Abs(c.Temperature) > 0.001)
@@ -248,8 +251,18 @@ namespace Quiddre
                 // 效果栈接在调色之后：调色定基调，效果叠在上面
                 sb.Append(EffectChain(clip.Effects));
 
+                // 缩放关键帧：scale 滤镜只能给固定尺寸，所以倍数变化交给 zoompan 逐帧算。
+                // 只有真的打了缩放关键帧的片段才挂这一层，其余片段不付这个代价。
+                var my = clip.Keys ?? new KeyTrack();
+                var zExpr = KeyAnim.Expr(my.Scale, vc.vs - clip.Start, 1.0, "time");
+                if (zExpr != null)
+                    sb.Append($",zoompan=z='max(0.05,{zExpr})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={tw}x{th}:fps={N(doc.Fps)}");
+
                 sb.Append(",format=rgba");
-                if (Math.Abs(clip.Rotation) > 0.01)
+                var rotExpr = KeyAnim.Expr(my.Rotation, vc.vs - clip.Start);
+                if (rotExpr != null)
+                    sb.Append($",rotate='({rotExpr})*PI/180':fillcolor=black@0");
+                else if (Math.Abs(clip.Rotation) > 0.01)
                     sb.Append($",rotate={N(clip.Rotation)}*PI/180:fillcolor=black@0");
                 sb.Append($",setpts=(PTS-STARTPTS)/{N(Math.Max(0.1, clip.Speed))}+{N(vc.vs - t0)}/TB");
 
@@ -312,11 +325,14 @@ namespace Quiddre
                 sb.Append($"[{label}]");
                 filters.Add(sb.ToString());
 
-                // overlay 位置：基础居中偏移 + 转场位移（表达式随时间衰减到 0）
+                // overlay 位置：基础居中偏移 + 关键帧位移 + 转场位移（表达式随时间衰减到 0）
+                // 关键帧的 T 从片段起点算，overlay 的 t 从渲染窗口起点算，差一个 vs-Start
+                var kx = KeyAnim.Expr(my.X, clip.Start - vc.vs, scaleFactor);
+                var ky = KeyAnim.Expr(my.Y, clip.Start - vc.vs, scaleFactor);
                 var ox = (int)Math.Round(clip.X * scaleFactor);
                 var oy = (int)Math.Round(clip.Y * scaleFactor);
-                string xExpr = $"(main_w-overlay_w)/2+{ox}";
-                string yExpr = $"(main_h-overlay_h)/2+{oy}";
+                string xExpr = kx != null ? $"(main_w-overlay_w)/2+({kx})" : $"(main_w-overlay_w)/2+{ox}";
+                string yExpr = ky != null ? $"(main_h-overlay_h)/2+({ky})" : $"(main_h-overlay_h)/2+{oy}";
                 if (transDur > 0.02)
                 {
                     var ts = clip.Start - t0;
@@ -439,7 +455,12 @@ namespace Quiddre
                     else sb.Append($",atempo=2.0,atempo={N(sp / 2.0)}");
                 }
 
-                sb.Append($",volume={N(Math.Max(0, Math.Min(4, clip.Volume)))}");
+                // 音量关键帧：volume 滤镜支持逐帧求值，所以淡入淡出式的音量包络能直接算出来
+                var volExpr = KeyAnim.Expr(clip.Keys?.Volume, clip.Start - ac.vs);
+                if (volExpr != null)
+                    sb.Append($",volume='min(4,max(0,{volExpr}))':eval=frame");
+                else
+                    sb.Append($",volume={N(Math.Max(0, Math.Min(4, clip.Volume)))}");
                 // 声音的淡入淡出跟画面分开，剪映也是两组
                 if (clip.AudioFadeIn > 0.01) sb.Append($",afade=t=in:st=0:d={N(clip.AudioFadeIn)}");
                 if (clip.AudioFadeOut > 0.01) sb.Append($",afade=t=out:st={N(Math.Max(0, ac.ve - ac.vs - clip.AudioFadeOut))}:d={N(clip.AudioFadeOut)}");
@@ -455,9 +476,15 @@ namespace Quiddre
                 audioLabels.Add(label);
             }
 
+            // 响度对齐：短视频平台普遍按 -14 LUFS 归一，自己先对齐，上传后不会被压得忽大忽小。
+            // loudnorm 内部会把采样抬到 192k，所以后面必须再落回 48k。
+            var normTail = opt != null && opt.Loudnorm
+                ? ",loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000"
+                : "";
+
             if (audioLabels.Count == 1)
             {
-                filters.Add($"[{audioLabels[0]}]aresample=48000[aout]");
+                filters.Add($"[{audioLabels[0]}]aresample=48000{normTail}[aout]");
                 plan.HasAudio = true;
             }
             else if (audioLabels.Count > 1)
@@ -465,7 +492,7 @@ namespace Quiddre
                 // 这版 ffmpeg 的 amix 没有 normalize 参数，默认会把每路除以输入数；
                 // 所以后面统一乘回来，保证多轨不比单轨小声。
                 filters.Add($"{string.Concat(audioLabels.Select(l => "[" + l + "]"))}amix=inputs={audioLabels.Count}" +
-                            $":duration=longest:dropout_transition=0,volume={audioLabels.Count},aresample=48000[aout]");
+                            $":duration=longest:dropout_transition=0,volume={audioLabels.Count},aresample=48000{normTail}[aout]");
                 plan.HasAudio = true;
             }
 
@@ -500,15 +527,39 @@ namespace Quiddre
             var preset = opt?.Preset;
             if (string.IsNullOrWhiteSpace(preset)) preset = preview ? "ultrafast" : "medium";
             if (preview) preset = "ultrafast";
-            args.AddRange(new[] { "-c:v", "libx264", "-preset", preset });
-            if (opt != null && opt.BitrateKbps > 0)
+
+            // 硬件编码：只认显卡真能编的这三家。探测失败就退回 libx264，
+            // 预览一律软编，硬编开一路会话就吃几百兆显存，预览来回切会撑爆
+            var hw = preview ? "" : (opt?.Hw ?? "").Trim().ToLowerInvariant();
+            if (hw == "nv" || hw == "qsv" || hw == "amf")
             {
-                args.AddRange(new[] { "-b:v", opt.BitrateKbps + "k" });
-                args.AddRange(new[] { "-maxrate", (int)(opt.BitrateKbps * 1.5) + "k", "-bufsize", (int)(opt.BitrateKbps * 2) + "k" });
+                switch (hw)
+                {
+                    case "nv":
+                        args.AddRange(new[] { "-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "21" });
+                        break;
+                    case "qsv":
+                        args.AddRange(new[] { "-c:v", "h264_qsv", "-global_quality", "21" });
+                        break;
+                    default:
+                        args.AddRange(new[] { "-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "21", "-qp_p", "21" });
+                        break;
+                }
+                if (opt != null && opt.BitrateKbps > 0)
+                    args.AddRange(new[] { "-b:v", opt.BitrateKbps + "k" });
             }
             else
             {
-                args.AddRange(new[] { "-crf", preview ? "30" : "18" });
+                args.AddRange(new[] { "-c:v", "libx264", "-preset", preset });
+                if (opt != null && opt.BitrateKbps > 0)
+                {
+                    args.AddRange(new[] { "-b:v", opt.BitrateKbps + "k" });
+                    args.AddRange(new[] { "-maxrate", (int)(opt.BitrateKbps * 1.5) + "k", "-bufsize", (int)(opt.BitrateKbps * 2) + "k" });
+                }
+                else
+                {
+                    args.AddRange(new[] { "-crf", preview ? "30" : "18" });
+                }
             }
             args.AddRange(new[] { "-pix_fmt", "yuv420p" });
             if (preview) args.AddRange(new[] { "-g", "60" });

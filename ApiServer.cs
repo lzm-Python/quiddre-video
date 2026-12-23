@@ -78,7 +78,7 @@ namespace Quiddre
     /// </summary>
     public static class ApiServer
     {
-        public const string Version = "2.0.1";
+        public const string Version = "2.1.0";
 
         static int _port = 18923;
         static string _token = "";
@@ -241,6 +241,7 @@ namespace Quiddre
             inbox.IsBackground = true;
             inbox.Start();
 
+
             while (!_stop)
             {
                 TcpClient c;
@@ -257,12 +258,6 @@ namespace Quiddre
 
         /// <summary>外面想知道"是不是已经有一份在跑"。</summary>
         public static bool IsRunning() { return ProbeHealth(); }
-
-        /// <summary>在 Run 之前就把端口定下来，好让 IsRunning 探对地方。</summary>
-        public static void SetPort(int port)
-        {
-            if (port >= 1024 && port <= 65535) _port = port;
-        }
 
         /// <summary>从命令行参数里挑出要打开的工程（.qvd 文件或含 project.json 的目录）。</summary>
         public static string ProjectArg(string[] args)

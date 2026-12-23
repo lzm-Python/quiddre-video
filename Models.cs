@@ -126,6 +126,44 @@ namespace Quiddre
         public double Amount { get; set; } = 0.35;   // 0 ~ 1
     }
 
+    /// <summary>
+    /// 关键帧。T 是相对片段起点的秒数，V 是该参数在这一点上的值。
+    /// 只存"打过点"的属性，没打点的属性仍旧走片段上的那个固定值，
+    /// 这样老工程照旧，也不会因为加了关键帧就到处变味。
+    /// </summary>
+    public class Keyframe
+    {
+        public double T { get; set; }
+        public double V { get; set; }
+        /// <summary>linear / in（加速）/ out（减速）/ inout（两头慢）。</summary>
+        public string Ease { get; set; } = "linear";
+    }
+
+    /// <summary>片段上的关键帧通道。用固定字段而不是字典，JSON 好看，前端也好写。</summary>
+    public class KeyTrack
+    {
+        public List<Keyframe> X { get; set; }
+        public List<Keyframe> Y { get; set; }
+        public List<Keyframe> Rotation { get; set; }
+        public List<Keyframe> Scale { get; set; }
+        public List<Keyframe> Volume { get; set; }
+        public List<Keyframe> Opacity { get; set; }
+
+        [JsonIgnore]
+        public bool Any => (X?.Count ?? 0) + (Y?.Count ?? 0) + (Rotation?.Count ?? 0)
+                         + (Scale?.Count ?? 0) + (Volume?.Count ?? 0) + (Opacity?.Count ?? 0) > 0;
+
+        public KeyTrack Copy() => new KeyTrack
+        {
+            X = X == null ? null : X.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
+            Y = Y == null ? null : Y.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
+            Rotation = Rotation == null ? null : Rotation.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
+            Scale = Scale == null ? null : Scale.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
+            Volume = Volume == null ? null : Volume.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
+            Opacity = Opacity == null ? null : Opacity.Select(k => new Keyframe { T = k.T, V = k.V, Ease = k.Ease }).ToList(),
+        };
+    }
+
     public class Clip
     {
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -173,6 +211,10 @@ namespace Quiddre
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public DelogoSpec Delogo { get; set; }
 
+        /// <summary>关键帧。空着就是静态参数，跟以前完全一样。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public KeyTrack Keys { get; set; }
+
         [JsonIgnore] public double End => Start + Duration;
         [JsonIgnore] public bool HasVisual => Kind == ClipKind.Video || Kind == ClipKind.Image || Kind == ClipKind.Text;
 
@@ -180,6 +222,7 @@ namespace Quiddre
         public ColorSpec ColorOr() => Color ??= new ColorSpec();
         public TransitionSpec TransitionOr() => Transition ??= new TransitionSpec();
         public TextSpec TextOr() => Text ??= new TextSpec();
+        public KeyTrack KeysOr() => Keys ??= new KeyTrack();
 
         public Clip Clone() => new Clip
         {
@@ -205,6 +248,7 @@ namespace Quiddre
             Delogo = Delogo == null ? null : new DelogoSpec { Enabled = Delogo.Enabled, X = Delogo.X, Y = Delogo.Y, W = Delogo.W, H = Delogo.H },
             Effects = (Effects ?? new List<EffectSpec>())
                 .Select(e => new EffectSpec { Type = e.Type, Amount = e.Amount }).ToList(),
+            Keys = Keys?.Copy(),
             ParentId = ParentId, Offset = Offset
         };
     }

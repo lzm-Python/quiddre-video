@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.0.1**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.1.0**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.0.1-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 19.2 MB |
-| `QuiddreVideo-2.0.1-win-x64-setup.exe` | Windows 64 位安装版 | 19.3 MB |
-| `QuiddreVideo-2.0.1-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.8 MB |
-| `QuiddreVideo-2.0.1-win-x86-setup.exe` | Windows 32 位安装版 | 34.8 MB |
-| `QuiddreVideo-2.0.1-linux-x64.deb` | Linux 完整版，自带 ffmpeg | 23.6 MB |
-| `QuiddreVideo-2.0.1-linux-x64.tar.gz` | Linux 完整版，解压运行 | 30.8 MB |
-| `QuiddreVideo-2.0.1-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.16 MB |
-| `QuiddreVideo-2.0.1-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.18 MB |
+| `QuiddreVideo-2.1.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 19.2 MB |
+| `QuiddreVideo-2.1.0-win-x64-setup.exe` | Windows 64 位安装版 | 19.3 MB |
+| `QuiddreVideo-2.1.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.8 MB |
+| `QuiddreVideo-2.1.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.1.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg | 23.6 MB |
+| `QuiddreVideo-2.1.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 30.8 MB |
+| `QuiddreVideo-2.1.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.16 MB |
+| `QuiddreVideo-2.1.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.18 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积大是因为里面塞的是真正的 32 位 ffmpeg，纯 32 位系统只能用这个。
 
@@ -232,6 +232,16 @@ QuiddreVideo.exe --selftest
 - 32 位包内置 32 位 ffmpeg，包体比 64 位大（约 34MB 对 19MB）：32 位 ffmpeg 本身就被 UPX 压不动
 
 ## 更新记录
+
+**2.1.0**
+- 加：关键帧。位置 X、位置 Y、缩放、旋转、音量五条通道都能打点，每点可选缓动曲线（线性/缓入/缓出/进出），预览与成片走同一套求值代码，看到什么就出什么
+- 加：关键帧落在 ffmpeg 原生机制上，不加浮层。位置走 `overlay` 表达式、旋转走 `rotate` 表达式、音量走 `volume` 逐帧求值、缩放走 `zoompan`，只是没打点的片段完全不付这份开销
+- 加：按节拍切片。自己解码 PCM 算能量包络与起音点，不依赖 ffmpeg 的滤镜；给出节拍时刻，一键把片段按切点切开，切完每段的入点自动对齐
+- 加：文稿剪辑。字幕从「导出的产物」变成可编辑的时间线：列全部字幕、改字即时生效、删掉一句后面自动往前补，挂在被删字幕下的子片段一并清掉
+- 加：响度对齐。导出勾上后走 `loudnorm -14 LUFS`，成品响度统一，不再出现一条片子大一条片子小
+- 加：硬件编码探测。NVENC / QSV / AMF 不是看编码器列表，而是真试编两帧看退出码，能用才给选项；预览始终软编，不占显存
+- 加：右侧新增「动效」「文稿」两个页签，工具页加节拍区块，导出对话框加硬件编码与响度开关
+- 修：整片段回传（比如只拖了位置）不再把已有关键帧抹掉
 
 **2.0.1**
 - 加：真正的单实例。桌面版在跑的时候再双击一个 `.qvd`，不再开第二个进程去写同一个包，而是把工程交给已经开着的那个窗口，窗口自己顶到最前

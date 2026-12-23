@@ -216,7 +216,7 @@ static class Program
         using (RegistryKey k = Registry.CurrentUser.CreateSubKey(SetupKey))
         {
             k.SetValue("DisplayName", AppName);
-            k.SetValue("DisplayVersion", "2.0.1");
+            k.SetValue("DisplayVersion", "2.1.0");
             k.SetValue("Publisher", "Quiddre (LZM)");
             k.SetValue("InstallLocation", dir);
             k.SetValue("DisplayIcon", exe);
@@ -227,7 +227,7 @@ static class Program
         }
     }
 
-    /* 2.0.1：把 .qvd 挂到本程序上 —— 装完就能双击打开工程文件 */
+    /* 2.1.0：把 .qvd 挂到本程序上 —— 装完就能双击打开工程文件 */
     static void RegisterQvd(string dir, string exe)
     {
         try
@@ -375,7 +375,7 @@ static class Program
             Font = new Font("Microsoft YaHei UI", 9f);
 
             Label title = new Label();
-            title.Text = AppName + "  2.0.1";
+            title.Text = AppName + "  2.1.0";
             title.Font = new Font("Microsoft YaHei UI", 15f, FontStyle.Bold);
             title.ForeColor = Color.FromArgb(230, 190, 90);
             title.Location = new Point(24, 20);

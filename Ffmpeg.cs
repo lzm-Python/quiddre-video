@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -142,6 +143,32 @@ namespace Quiddre
             return sb.ToString();
         }
 
+        /// <summary>跑一次只关心成败的命令，返回退出码。探测硬件编码器就用它。</summary>
+        public static int RunExit(string exe, string[] args, int timeoutMs = 30000)
+        {
+            var psi = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi);
+            var drain = Task.Run(() =>
+            {
+                try { p.StandardOutput.ReadToEnd(); } catch { }
+                try { p.StandardError.ReadToEnd(); } catch { }
+            });
+            if (!p.WaitForExit(timeoutMs))
+            {
+                try { p.Kill(); } catch { }
+                return -1;
+            }
+            drain.Wait(2000);
+            return p.ExitCode;
+        }
+
         public static async Task<int> RunAsync(IEnumerable<string> args, string workingDir, double totalSeconds,
             Action<string> onLog, Action<double> onProgress, CancellationToken ct)
         {
@@ -213,6 +240,93 @@ namespace Quiddre
                 if (m.Success) res.Add(double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
             }
             return res;
+        }
+
+        /// <summary>
+        /// 找节拍/重音的位置，给"一键卡点"用。
+        /// 做法是最朴素也最稳的那种：解码成单声道 PCM，按 23 毫秒一帧算能量，
+        /// 看能量的对数跳变（起音），再做阈值和最小间隔过滤。
+        /// 不追求音乐学意义的拍号，只要"画面能踩上去"的点。
+        /// </summary>
+        public static List<double> DetectBeats(string path, double minGap = 0.22, double sensitivity = 1.0)
+        {
+            const int rate = 11025;
+            const int hop = 256;
+            byte[] pcm;
+            var psi = new ProcessStartInfo(Exe)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            foreach (var a in new[] { "-hide_banner", "-v", "error", "-i", path, "-vn", "-ac", "1",
+                "-ar", rate.ToString(CultureInfo.InvariantCulture), "-f", "s16le", "-" })
+                psi.ArgumentList.Add(a);
+
+            using (var p = Process.Start(psi))
+            {
+                using (var ms = new MemoryStream())
+                {
+                    var errTask = p.StandardError.ReadToEndAsync();
+                    p.StandardOutput.BaseStream.CopyTo(ms);
+                    p.WaitForExit();
+                    errTask.Wait(1000);
+                    pcm = ms.ToArray();
+                }
+            }
+            if (pcm.Length < hop * 8) return new List<double>();
+
+            int frames = pcm.Length / (hop * 2);
+            var energy = new double[frames];
+            for (int i = 0; i < frames; i++)
+            {
+                double sum = 0;
+                int baseIdx = i * hop * 2;
+                for (int j = 0; j < hop; j++)
+                {
+                    short s = BitConverter.ToInt16(pcm, baseIdx + j * 2);
+                    sum += (double)s * s;
+                }
+                energy[i] = Math.Sqrt(sum / hop) / 32768.0;
+            }
+
+            // 起音：能量对数的一阶正差，负的一半直接丢掉
+            var onset = new double[frames];
+            for (int i = 1; i < frames; i++)
+            {
+                var d = Math.Log(1 + energy[i] * 40) - Math.Log(1 + energy[i - 1] * 40);
+                onset[i] = Math.Max(0, d);
+            }
+            // 三点平滑，避免单个毛刺当成拍子
+            var sm = new double[frames];
+            for (int i = 0; i < frames; i++)
+            {
+                double s = 0; int n = 0;
+                for (int k = -1; k <= 1; k++)
+                {
+                    var j = i + k;
+                    if (j < 0 || j >= frames) continue;
+                    s += onset[j]; n++;
+                }
+                sm[i] = n > 0 ? s / n : 0;
+            }
+
+            double mean = sm.Average();
+            double th = Math.Max(0.004, mean * (1.35 - 0.35 * Math.Max(0.2, Math.Min(1.3, sensitivity))));
+            var beats = new List<double>();
+            double lastT = -10;
+            var hopSec = (double)hop / rate;
+            for (int i = 1; i < frames - 1; i++)
+            {
+                if (sm[i] < th) continue;
+                if (sm[i] < sm[i - 1] || sm[i] < sm[i + 1]) continue;   // 只取局部峰
+                var t = i * hopSec;
+                if (t - lastT < minGap) continue;
+                beats.Add(Math.Round(t, 3));
+                lastT = t;
+            }
+            return beats;
         }
 
         public static void ExtractWav(string path, string outWav, double maxSeconds = 0)
