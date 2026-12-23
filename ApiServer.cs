@@ -81,6 +81,8 @@ namespace Quiddre
         public const string Version = "2.1.0";
 
         static int _port = 18923;
+        /// <summary>启动参数 --port 用；跨平台命令行入口在设置端口前调用。</summary>
+        public static void SetPort(int p) { if (p > 0 && p < 65536) _port = p; }
         static string _token = "";
         static TcpListener _srv;
         static volatile bool _stop;
