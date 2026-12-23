@@ -841,6 +841,9 @@ namespace Quiddre
                     PropPanel.Children.Add(SliderRow("旋转", -180, 180, c.Rotation, v => c.Rotation = v, "0"));
                 }
 
+                // 2.1.1：关键帧。跟网页版共用同一份数据结构，导出也走同一条渲染链。
+                AddKeyframePanel(c);
+
                 if (c.Kind == ClipKind.Video || c.Kind == ClipKind.Image)
                 {
                     PropPanel.Children.Add(Header("滤镜"));
@@ -925,6 +928,133 @@ namespace Quiddre
             Text = t, Foreground = (Brush)FindResource("Accent"), FontSize = 12, FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(0, 14, 0, 8)
         };
+
+        /// <summary>
+        /// 关键帧面板：五条通道各一行，按播放头位置打点。
+        /// 数据落在 Clip.Keys 上，跟网页版是同一个字段，两边改同一个工程不会打架。
+        /// </summary>
+        void AddKeyframePanel(Clip c)
+        {
+            PropPanel.Children.Add(Header("动效关键帧"));
+
+            var easeCombo = new ComboBox { Style = (Style)FindResource("DarkCombo"), Margin = new Thickness(0, 0, 0, 6) };
+            foreach (var name in new[] { "线性", "缓入", "缓出", "进出", "回弹" }) easeCombo.Items.Add(name);
+            easeCombo.SelectedIndex = 0;
+            PropPanel.Children.Add(LabelBox("新打的点用什么曲线"));
+            PropPanel.Children.Add(easeCombo);
+            PropPanel.Children.Add(Hint("播放头停在片段里，点「打点」记下当前值。两点之间按曲线过渡，导出和预览走同一套求值。"));
+
+            var chans = new (string Label, Func<Clip, List<Keyframe>> Get, Action<Clip, List<Keyframe>> Set, Func<Clip, double> Bas, string Fmt)[]
+            {
+                ("位置 X", x => x.KeysOr().X, (x, v) => x.KeysOr().X = v, x => x.X, "0"),
+                ("位置 Y", x => x.KeysOr().Y, (x, v) => x.KeysOr().Y = v, x => x.Y, "0"),
+                ("缩放",   x => x.KeysOr().Scale, (x, v) => x.KeysOr().Scale = v, x => x.Scale, "0.00"),
+                ("旋转",   x => x.KeysOr().Rotation, (x, v) => x.KeysOr().Rotation = v, x => x.Rotation, "0"),
+                ("音量",   x => x.KeysOr().Volume, (x, v) => x.KeysOr().Volume = v, x => x.Volume, "0.00"),
+            };
+
+            var tHead = Math.Max(0, Math.Min(c.Duration, (_preview == null ? 0 : _preview.Playhead) - c.Start));
+
+            foreach (var ch in chans)
+            {
+                var list = ch.Get(c);
+                var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(62) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(74) });
+
+                var lbl = new TextBlock
+                {
+                    Text = ch.Label, Foreground = (Brush)FindResource("Muted"), FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var info = new TextBlock
+                {
+                    Text = KeyRowText(list, tHead, ch.Bas(c), ch.Fmt),
+                    Foreground = (Brush)FindResource("Fg"), FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                var add = new Button { Style = (Style)FindResource("ToolBtn"), Content = "打点", Padding = new Thickness(6, 1, 6, 1), FontSize = 11, Margin = new Thickness(0, 0, 4, 0) };
+                var clr = new Button { Style = (Style)FindResource("ToolBtn"), Content = "清", Padding = new Thickness(6, 1, 6, 1), FontSize = 11 };
+                btns.Children.Add(add);
+                btns.Children.Add(clr);
+
+                Grid.SetColumn(lbl, 0); Grid.SetColumn(info, 1); Grid.SetColumn(btns, 2);
+                row.Children.Add(lbl); row.Children.Add(info); row.Children.Add(btns);
+                PropPanel.Children.Add(row);
+
+                add.Click += (s, e) =>
+                {
+                    var sel = _selected;
+                    if (sel == null) return;
+                    var t = Math.Max(0, Math.Min(sel.Duration, (_preview == null ? 0 : _preview.Playhead) - sel.Start));
+                    var cur = ch.Get(sel);
+                    var v = KeyAnim.Eval(cur, t, ch.Bas(sel));
+                    var l = KeyAnim.Clean(cur, sel.Duration) ?? new List<Keyframe>();
+                    var hit = l.FirstOrDefault(k => Math.Abs(k.T - t) < 0.03);
+                    if (hit != null) hit.V = v;
+                    else
+                    {
+                        var nk = new Keyframe { T = Math.Round(t, 3), V = v };
+                        ApplyEase(nk, easeCombo.SelectedIndex);
+                        l.Add(nk);
+                        l.Sort((a, b) => a.T.CompareTo(b.T));
+                    }
+                    ch.Set(sel, KeyAnim.Clean(l, sel.Duration));
+                    PushUndo(true);
+                    MarkDirty();
+                    BuildProps(sel);
+                    Status("已在 " + t.ToString("0.00") + "s 打点");
+                };
+
+                clr.Click += (s, e) =>
+                {
+                    var sel = _selected;
+                    if (sel == null) return;
+                    ch.Set(sel, null);
+                    PushUndo(true);
+                    MarkDirty();
+                    BuildProps(sel);
+                };
+            }
+
+            var all = new Button { Style = (Style)FindResource("ToolBtn"), Content = "清空这个片段的全部关键帧", Margin = new Thickness(0, 8, 0, 0) };
+            all.Click += (s, e) =>
+            {
+                var sel = _selected;
+                if (sel == null) return;
+                sel.Keys = null;
+                PushUndo(true);
+                MarkDirty();
+                BuildProps(sel);
+            };
+            PropPanel.Children.Add(all);
+        }
+
+        static string KeyRowText(List<Keyframe> keys, double t, double baseVal, string fmt)
+        {
+            var ks = KeyAnim.Sorted(keys);
+            if (ks == null) return baseVal.ToString(fmt, CultureInfo.InvariantCulture);
+            var now = KeyAnim.Eval(ks, t, baseVal).ToString(fmt, CultureInfo.InvariantCulture);
+            var bez = ks.Count(k => k.IsBezier);
+            return now + "   " + ks.Count + " 点" + (bez > 0 ? "（" + bez + " 曲线）" : "");
+        }
+
+        static void ApplyEase(Keyframe k, int idx)
+        {
+            switch (idx)
+            {
+                case 1: k.Ease = "in"; break;
+                case 2: k.Ease = "out"; break;
+                case 3: k.Ease = "inout"; break;
+                case 4:
+                    k.Ease = "bezier";
+                    k.X1 = 0.34; k.Y1 = 1.56; k.X2 = 0.64; k.Y2 = 1.0;
+                    break;
+                default: k.Ease = "linear"; break;
+            }
+        }
 
         TextBlock Hint(string t) => new TextBlock
         {
