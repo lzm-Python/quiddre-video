@@ -1069,6 +1069,145 @@ document.addEventListener('click', e => {
   window.renderProps = function () {
     const r = old.apply(this, arguments);
     try { if ($p('#pane-keys') && $p('#pane-keys').classList.contains('on')) renderKeys(); } catch (e) { }
+    try { paintExtra(); } catch (e) { }
     return r;
   };
 })();
+
+/* ───────── 2.2.0：蒙版 / 抠像 / 变速曲线 ─────────
+   三个都落在片段 JSON 上（mask / keyColor / speedCurve），
+   后端 GraphBuilder 负责翻成 ffmpeg 滤镜，这里只管改值。 */
+
+function mountExtra() {
+  const pane = $p('#pane-color');
+  if (!pane || $p('#pExtra')) return;
+  const d = document.createElement('div');
+  d.id = 'pExtra';
+  pane.appendChild(d);
+  d.addEventListener('input', onExtraInput);
+  d.addEventListener('change', onExtraChange);
+}
+
+function extraSel() { try { return sel(); } catch (e) { return null; } }
+
+function maskOf(c) {
+  return c.mask || (c.mask = { enabled: false, shape: 'rect', x: 0.5, y: 0.5, w: 0.6, h: 0.6, feather: 0.04, invert: false });
+}
+function keyOf(c) {
+  return c.keyColor || (c.keyColor = { enabled: false, color: '#00FF00', similarity: 0.3, blend: 0.08 });
+}
+function speedAt(pts, t) {
+  let s = 1;
+  for (const p of pts) if (p.t <= t + 1e-6) s = p.speed;
+  return s;
+}
+function curve3(c) {
+  const d = Math.max(0.1, c.duration || 1);
+  const pts = Array.isArray(c.speedCurve) ? c.speedCurve : null;
+  if (!pts || pts.length < 2) return [1, 1, 1];
+  return [0, 1, 2].map(i => +speedAt(pts, d * i / 3).toFixed(2));
+}
+
+function paintExtra() {
+  const box = $p('#pExtra');
+  if (!box) return;
+  const c = extraSel();
+  if (!c || c.kind === 3) { box.innerHTML = ''; return; }
+  const mk = c.mask || {};
+  const kc = c.keyColor || {};
+  const sp = Array.isArray(c.speedCurve) && c.speedCurve.length >= 2;
+  const s3 = curve3(c);
+  const rg = (k, label, v, min, max, step, unit) => `
+    <div class="row"><label>${label}</label>
+      <input type="range" data-x="${k}" min="${min}" max="${max}" step="${step}" value="${v}">
+      <span class="val">${(+v).toFixed(2)}${unit || ''}</span></div>`;
+
+  box.innerHTML = `
+    <div class="xsec">
+      <div class="xsec-h">蒙版</div>
+      <label class="xck"><input type="checkbox" data-x="mask.enabled" ${mk.enabled ? 'checked' : ''}> 启用蒙版（只露这块画面）</label>
+      <div class="row"><label>形状</label>
+        <select data-x="mask.shape">
+          <option value="rect" ${(mk.shape || 'rect') === 'rect' ? 'selected' : ''}>矩形</option>
+          <option value="ellipse" ${mk.shape === 'ellipse' ? 'selected' : ''}>椭圆</option>
+        </select></div>
+      ${rg('mask.x', '中心 X', mk.x ?? 0.5, 0, 1, 0.01)}
+      ${rg('mask.y', '中心 Y', mk.y ?? 0.5, 0, 1, 0.01)}
+      ${rg('mask.w', '宽度', mk.w ?? 0.6, 0.05, 1.5, 0.01)}
+      ${rg('mask.h', '高度', mk.h ?? 0.6, 0.05, 1.5, 0.01)}
+      ${rg('mask.feather', '羽化', mk.feather ?? 0.04, 0, 0.5, 0.01)}
+      <label class="xck"><input type="checkbox" data-x="mask.invert" ${mk.invert ? 'checked' : ''}> 反转（挖洞）</label>
+    </div>
+
+    <div class="xsec">
+      <div class="xsec-h">抠像（绿幕 / 蓝幕）</div>
+      <label class="xck"><input type="checkbox" data-x="keyColor.enabled" ${kc.enabled ? 'checked' : ''}> 启用抠像</label>
+      <div class="row"><label>抠掉颜色</label>
+        <input type="color" data-x="keyColor.color" value="${kc.color || '#00FF00'}"></div>
+      ${rg('keyColor.similarity', '容差', kc.similarity ?? 0.3, 0.05, 0.9, 0.01)}
+      ${rg('keyColor.blend', '边缘过渡', kc.blend ?? 0.08, 0, 0.5, 0.01)}
+    </div>
+
+    <div class="xsec">
+      <div class="xsec-h">变速曲线</div>
+      <label class="xck"><input type="checkbox" data-x="speedCurve.on" ${sp ? 'checked' : ''}> 启用分段变速（3 段均分）</label>
+      ${rg('speedCurve.s0', '前段', s3[0], 0.25, 4, 0.05, 'x')}
+      ${rg('speedCurve.s1', '中段', s3[1], 0.25, 4, 0.05, 'x')}
+      ${rg('speedCurve.s2', '后段', s3[2], 0.25, 4, 0.05, 'x')}
+      <div class="xhint">改完松手会在后台生成变速副本，几秒后预览生效；生成期间仍按原速显示。</div>
+    </div>`;
+}
+
+function onExtraInput(e) {
+  const k = e.target.dataset && e.target.dataset.x;
+  if (!k) return;
+  const val = e.target.parentElement && e.target.parentElement.querySelector('.val');
+  if (val && e.target.type === 'range') val.textContent = (+e.target.value).toFixed(2) + (k.startsWith('speedCurve.s') ? 'x' : '');
+}
+
+function applyExtra(c, k, el) {
+  const num = () => parseFloat(el.value);
+  if (k.startsWith('mask.')) {
+    const m = maskOf(c), f = k.slice(5);
+    m[f] = el.type === 'checkbox' ? el.checked : (el.tagName === 'SELECT' ? el.value : num());
+    return;
+  }
+  if (k.startsWith('keyColor.')) {
+    const m = keyOf(c), f = k.slice(9);
+    m[f] = el.type === 'checkbox' ? el.checked : (el.type === 'color' ? el.value : num());
+    return;
+  }
+  const d = Math.max(0.1, c.duration || 1);
+  if (k === 'speedCurve.on') {
+    if (el.checked) {
+      c.speedCurve = [{ t: 0, speed: 1 }, { t: d / 3, speed: 1 }, { t: d * 2 / 3, speed: 1 }, { t: d, speed: 1 }];
+    } else c.speedCurve = null;
+    return;
+  }
+  if (k.startsWith('speedCurve.s')) {
+    const i = Math.max(0, Math.min(2, +k.slice(11)));
+    if (!Array.isArray(c.speedCurve) || c.speedCurve.length < 2) {
+      c.speedCurve = [{ t: 0, speed: 1 }, { t: d / 3, speed: 1 }, { t: d * 2 / 3, speed: 1 }, { t: d, speed: 1 }];
+    }
+    const pts = c.speedCurve.map(p => ({ t: p.t, speed: p.speed }));
+    pts[i].speed = num();
+    if (i === 2 && pts.length > 3) pts[3].speed = num();
+    c.speedCurve = pts;
+  }
+}
+
+async function onExtraChange(e) {
+  const k = e.target.dataset && e.target.dataset.x;
+  if (!k) return;
+  const c = extraSel();
+  if (!c) return;
+  applyExtra(c, k, e.target);
+  try {
+    if (typeof commit === 'function') commit();
+    else if (window.commit) window.commit();
+  } catch (err) { }
+}
+
+mountExtra();
+if (document.readyState !== 'loading') setTimeout(() => { mountExtra(); paintExtra(); }, 0);
+else document.addEventListener('DOMContentLoaded', () => { mountExtra(); paintExtra(); });
