@@ -118,6 +118,46 @@ namespace Quiddre
         public double H { get; set; }
     }
 
+    /// <summary>
+    /// 蒙版。X/Y 是蒙版中心在画面里的相对位置（0~1），W/H 是相对画幅的宽高占比，
+    /// Feather 是羽化边宽（同样按宽高占比算），羽化做好之后边缘是渐隐的，不会有硬切口。
+    /// </summary>
+    public class MaskSpec
+    {
+        public bool Enabled { get; set; }
+        /// <summary>rect 矩形 / ellipse 椭圆。</summary>
+        public string Shape { get; set; } = "rect";
+        public double X { get; set; } = 0.5;
+        public double Y { get; set; } = 0.5;
+        public double W { get; set; } = 0.6;
+        public double H { get; set; } = 0.6;
+        public double Feather { get; set; } = 0.04;
+        /// <summary>反转：只留蒙版外面那圈。</summary>
+        public bool Invert { get; set; }
+    }
+
+    /// <summary>
+    /// 抠像（绿幕/蓝幕）。Color 是要抠掉的颜色，Similarity 控制容差，
+    /// Blend 控制边缘过渡宽度，两者都按 ffmpeg chromakey 的口径给。
+    /// </summary>
+    public class KeyColorSpec
+    {
+        public bool Enabled { get; set; }
+        public string Color { get; set; } = "#00FF00";
+        public double Similarity { get; set; } = 0.30;
+        public double Blend { get; set; } = 0.08;
+    }
+
+    /// <summary>
+    /// 变速曲线上的一个点。T 是相对片段起点的秒数，Speed 是那一段的倍速。
+    /// 段内按恒定速度走（跟剪映的曲线变速一样是分段的），曲线只是把这些段连起来。
+    /// </summary>
+    public class SpeedPoint
+    {
+        public double T { get; set; }
+        public double Speed { get; set; } = 1;
+    }
+
     /// <summary>叠加在片段上的效果，可以叠很多层，按列表顺序串进滤镜链。
     /// 跟剪映的"特效"不同，这里的效果是参数，不改源文件，随时能删。</summary>
     public class EffectSpec
@@ -228,6 +268,21 @@ namespace Quiddre
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public DelogoSpec Delogo { get; set; }
 
+        /// <summary>蒙版。空着就是整幅画面，不受影响。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public MaskSpec Mask { get; set; }
+
+        /// <summary>抠像（绿幕/蓝幕）。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public KeyColorSpec KeyColor { get; set; }
+
+        /// <summary>
+        /// 变速曲线。只有一个点时等于普通变速；两个以上按段走不同速度。
+        /// 实际渲染时靠预先做好的变速中间文件，见 SpeedCurveRenderer。
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<SpeedPoint> SpeedCurve { get; set; }
+
         /// <summary>关键帧。空着就是静态参数，跟以前完全一样。</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public KeyTrack Keys { get; set; }
@@ -240,6 +295,13 @@ namespace Quiddre
         public TransitionSpec TransitionOr() => Transition ??= new TransitionSpec();
         public TextSpec TextOr() => Text ??= new TextSpec();
         public KeyTrack KeysOr() => Keys ??= new KeyTrack();
+        public MaskSpec MaskOr() => Mask ??= new MaskSpec();
+        public KeyColorSpec KeyColorOr() => KeyColor ??= new KeyColorSpec();
+
+        /// <summary>有多段速度才算"曲线变速"，一个点或空列表当普通变速处理。</summary>
+        [JsonIgnore]
+        public bool HasSpeedCurve => SpeedCurve != null && SpeedCurve.Count >= 2
+            && SpeedCurve.Any(p => Math.Abs(p.Speed - 1) > 0.001);
 
         public Clip Clone() => new Clip
         {
@@ -263,6 +325,17 @@ namespace Quiddre
                 BgColor = Text.BgColor, BgPad = Text.BgPad, Bold = Text.Bold
             },
             Delogo = Delogo == null ? null : new DelogoSpec { Enabled = Delogo.Enabled, X = Delogo.X, Y = Delogo.Y, W = Delogo.W, H = Delogo.H },
+            Mask = Mask == null ? null : new MaskSpec
+            {
+                Enabled = Mask.Enabled, Shape = Mask.Shape, X = Mask.X, Y = Mask.Y,
+                W = Mask.W, H = Mask.H, Feather = Mask.Feather, Invert = Mask.Invert
+            },
+            KeyColor = KeyColor == null ? null : new KeyColorSpec
+            {
+                Enabled = KeyColor.Enabled, Color = KeyColor.Color,
+                Similarity = KeyColor.Similarity, Blend = KeyColor.Blend
+            },
+            SpeedCurve = SpeedCurve == null ? null : SpeedCurve.Select(p => new SpeedPoint { T = p.T, Speed = p.Speed }).ToList(),
             Effects = (Effects ?? new List<EffectSpec>())
                 .Select(e => new EffectSpec { Type = e.Type, Amount = e.Amount }).ToList(),
             Keys = Keys?.Copy(),
