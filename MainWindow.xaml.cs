@@ -841,6 +841,9 @@ namespace Quiddre
                     PropPanel.Children.Add(SliderRow("旋转", -180, 180, c.Rotation, v => c.Rotation = v, "0"));
                 }
 
+                // 2.2.0：蒙版 / 抠像 / 变速曲线
+                AddImageExtra(c);
+
                 // 2.1.1：关键帧。跟网页版共用同一份数据结构，导出也走同一条渲染链。
                 AddKeyframePanel(c);
 
@@ -928,6 +931,120 @@ namespace Quiddre
             Text = t, Foreground = (Brush)FindResource("Accent"), FontSize = 12, FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(0, 14, 0, 8)
         };
+
+        /// <summary>
+        /// 蒙版 / 抠像 / 变速曲线（2.2.0）。
+        /// 蒙版与抠像改的是片段上的 mask / keyColor，渲染时由 GraphBuilder 翻成 geq 与 chromakey；
+        /// 变速曲线依赖 SpeedCurveRenderer 生成的中间文件，这里只改值并在后台触发生成。
+        /// </summary>
+        void AddImageExtra(Clip c)
+        {
+            if (c.Kind != ClipKind.Video && c.Kind != ClipKind.Image) return;
+
+            var mk = c.MaskOr();
+            PropPanel.Children.Add(Header("蒙版"));
+            PropPanel.Children.Add(CheckRow("启用蒙版（只露这块画面）", mk.Enabled, v => mk.Enabled = v));
+
+            var shapeBox = new ComboBox { Style = (Style)FindResource("DarkCombo"), Margin = new Thickness(0, 0, 0, 6) };
+            foreach (var name in new[] { "矩形", "椭圆" }) shapeBox.Items.Add(name);
+            shapeBox.SelectedIndex = string.Equals((mk.Shape ?? "rect").Trim(), "ellipse", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            shapeBox.SelectionChanged += (s, e) =>
+            {
+                if (_selected == null) return;
+                PushUndo();
+                _selected.MaskOr().Shape = shapeBox.SelectedIndex == 1 ? "ellipse" : "rect";
+                MarkDirty();
+            };
+            PropPanel.Children.Add(shapeBox);
+
+            PropPanel.Children.Add(SliderRow("中心 X", 0, 1, mk.X, v => mk.X = v, "0.00"));
+            PropPanel.Children.Add(SliderRow("中心 Y", 0, 1, mk.Y, v => mk.Y = v, "0.00"));
+            PropPanel.Children.Add(SliderRow("宽度", 0.05, 1.5, mk.W, v => mk.W = v, "0.00"));
+            PropPanel.Children.Add(SliderRow("高度", 0.05, 1.5, mk.H, v => mk.H = v, "0.00"));
+            PropPanel.Children.Add(SliderRow("羽化", 0, 0.5, mk.Feather, v => mk.Feather = v, "0.00"));
+            PropPanel.Children.Add(CheckRow("反转（挖洞）", mk.Invert, v => mk.Invert = v));
+
+            var kc = c.KeyColorOr();
+            PropPanel.Children.Add(Header("抠像"));
+            PropPanel.Children.Add(CheckRow("启用抠像", kc.Enabled, v => kc.Enabled = v));
+            var keyBox = new ComboBox { Style = (Style)FindResource("DarkCombo"), Margin = new Thickness(0, 0, 0, 6) };
+            foreach (var name in new[] { "绿幕", "蓝幕", "品红" }) keyBox.Items.Add(name);
+            var cur = (kc.Color ?? "#00FF00").ToUpperInvariant();
+            keyBox.SelectedIndex = cur == "#0000FF" ? 1 : (cur == "#FF00FF" ? 2 : 0);
+            keyBox.SelectionChanged += (s, e) =>
+            {
+                if (_selected == null) return;
+                PushUndo();
+                _selected.KeyColorOr().Color = keyBox.SelectedIndex == 1 ? "#0000FF"
+                    : keyBox.SelectedIndex == 2 ? "#FF00FF" : "#00FF00";
+                MarkDirty();
+            };
+            PropPanel.Children.Add(keyBox);
+            PropPanel.Children.Add(SliderRow("容差", 0.05, 0.9, kc.Similarity, v => kc.Similarity = v, "0.00"));
+            PropPanel.Children.Add(SliderRow("边缘过渡", 0, 0.5, kc.Blend, v => kc.Blend = v, "0.00"));
+
+            var d = Math.Max(0.1, c.Duration);
+            PropPanel.Children.Add(Header("变速曲线"));
+            PropPanel.Children.Add(CheckRow("启用分段变速（3 段）", c.HasSpeedCurve, v =>
+            {
+                var clip = _selected; if (clip == null) return;
+                if (!v) { clip.SpeedCurve = null; return; }
+                var dd = Math.Max(0.1, clip.Duration);
+                clip.SpeedCurve = new List<SpeedPoint>
+                {
+                    new SpeedPoint { T = 0, Speed = 1 },
+                    new SpeedPoint { T = dd / 3, Speed = 1 },
+                    new SpeedPoint { T = dd * 2 / 3, Speed = 1 },
+                    new SpeedPoint { T = dd, Speed = 1 },
+                };
+                QueueSpeedBuild();
+            }));
+            PropPanel.Children.Add(SliderRow("前段", 0.25, 4, SpeedOf(c.SpeedCurve, 0), v => SetSpeedSeg(0, v), "0.00"));
+            PropPanel.Children.Add(SliderRow("中段", 0.25, 4, SpeedOf(c.SpeedCurve, d / 3), v => SetSpeedSeg(1, v), "0.00"));
+            PropPanel.Children.Add(SliderRow("后段", 0.25, 4, SpeedOf(c.SpeedCurve, d * 2 / 3), v => SetSpeedSeg(2, v), "0.00"));
+            PropPanel.Children.Add(Hint("三段均分。改完松手后台生成变速副本，几秒后预览生效"));
+        }
+
+        // 勾选行统一走下面带 DarkCheck 样式的 CheckRow（2.2.0 起）
+
+        static double SpeedOf(List<SpeedPoint> pts, double t)
+        {
+            var v = 1.0;
+            if (pts == null) return v;
+            foreach (var p in pts) if (p.T <= t + 0.0001) v = p.Speed;
+            return v;
+        }
+
+        void SetSpeedSeg(int i, double v)
+        {
+            var c = _selected; if (c == null) return;
+            var d = Math.Max(0.1, c.Duration);
+            var pts = c.SpeedCurve != null && c.SpeedCurve.Count >= 4
+                ? c.SpeedCurve.Select(p => new SpeedPoint { T = p.T, Speed = p.Speed }).ToList()
+                : new List<SpeedPoint>
+                {
+                    new SpeedPoint { T = 0, Speed = 1 },
+                    new SpeedPoint { T = d / 3, Speed = 1 },
+                    new SpeedPoint { T = d * 2 / 3, Speed = 1 },
+                    new SpeedPoint { T = d, Speed = 1 },
+                };
+            if (i >= pts.Count) return;
+            pts[i].Speed = v;
+            if (i == 2 && pts.Count > 3) pts[3].Speed = v;
+            c.SpeedCurve = pts;
+            QueueSpeedBuild();
+        }
+
+        void QueueSpeedBuild()
+        {
+            var ctx = _ctx;
+            if (ctx == null) return;
+            Status("变速副本后台生成中…");
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try { await SpeedCurveRenderer.PrepareAll(ctx, System.Threading.CancellationToken.None); } catch { }
+            });
+        }
 
         /// <summary>
         /// 关键帧面板：五条通道各一行，按播放头位置打点。
