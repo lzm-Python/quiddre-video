@@ -153,20 +153,29 @@ namespace Quiddre
                     }
                     var mat = ctx.FindMaterial(clip.MaterialId);
                     if (mat == null || !File.Exists(mat.Path)) continue;
-                    var srcOffset = clip.In + (vs - clip.Start) * Math.Max(0.1, clip.Speed);
-                    var srcDur = Math.Max(0.05, (ve - vs) * Math.Max(0.1, clip.Speed));
+                    var srcPath = mat.Path;
+                    var srcIn = clip.In;
+                    var spd = Math.Max(0.1, clip.Speed);
+                    // 曲线变速：中间文件已经生成好就直接当普通素材用（入点归零、速度归 1），
+                    // 没生成好（第一次设置曲线、后台还没跑完）就先按原来的固定速度渲染，不让界面卡住。
+                    if (clip.HasSpeedCurve && SpeedCurveRenderer.TryGet(ctx, mat, clip, out var vsFile))
+                    {
+                        srcPath = vsFile; srcIn = 0; spd = 1;
+                    }
+                    var srcOffset = srcIn + (vs - clip.Start) * spd;
+                    var srcDur = Math.Max(0.05, (ve - vs) * spd);
                     if (mat.Kind == ClipKind.Image)
                     {
                         args.Add("-loop"); args.Add("1");
                         args.Add("-framerate"); args.Add(N(doc.Fps));
                         args.Add("-t"); args.Add(N(ve - vs));
-                        args.Add("-i"); args.Add(mat.Path);
+                        args.Add("-i"); args.Add(srcPath);
                     }
                     else
                     {
                         args.Add("-ss"); args.Add(N(srcOffset));
                         args.Add("-t"); args.Add(N(srcDur));
-                        args.Add("-i"); args.Add(mat.Path);
+                        args.Add("-i"); args.Add(srcPath);
                     }
                     if (clip.HasVisual && mat.HasVideo) videoClips.Add((idx, clip, vs, ve, myLayer));
                     if (mat.HasAudio && !clip.Muted && track.Type != TrackType.Text && clip.Volume > 0.001
@@ -304,6 +313,41 @@ namespace Quiddre
                 // 抽帧/局部渲染时 t0 > 0，淡入淡出要按"还剩多少"重算，st 不能给负数
                 // 单帧图不套淡入淡出：静帧是用来定位画面的，全黑没法看
                 if (still) fadeIn = 0;
+
+                // 抠像与蒙版都改的是 alpha 通道，先统一转 rgba 再处理。
+                // 放在淡入淡出之前：淡入淡出在蒙版结果上再叠一层透明，两者互不覆盖。
+                var kc = clip.KeyColor;
+                var mk = clip.Mask;
+                bool needRgba = (kc != null && kc.Enabled) || (mk != null && mk.Enabled && mk.W > 0.005 && mk.H > 0.005);
+                if (needRgba) sb.Append(",format=rgba");
+                if (kc != null && kc.Enabled)
+                {
+                    var hex = (kc.Color ?? "#00FF00").Replace("#", "0x");
+                    var sim = Math.Max(0.01, Math.Min(1, kc.Similarity));
+                    var blendA = Math.Max(0, Math.Min(1, kc.Blend));
+                    sb.Append($",chromakey=color={hex}:similarity={N(sim)}:blend={N(blendA)}");
+                }
+                if (mk != null && mk.Enabled && mk.W > 0.005 && mk.H > 0.005)
+                {
+                    // 蒙版用 geq 只改 alpha，颜色通道原样带过去。
+                    // 矩形是四条边各自算一个线性渐变再相乘，椭圆按归一化半径算距离，
+                    // 羽化宽度按片段的实际像素宽折算，所以换分辨率羽化看着一样宽。
+                    var mcx = Math.Max(0, Math.Min(1, mk.X)) * tw;
+                    var mcy = Math.Max(0, Math.Min(1, mk.Y)) * th;
+                    var mhw = Math.Max(1.0, Math.Max(0.01, Math.Min(1, mk.W)) * tw / 2.0);
+                    var mhh = Math.Max(1.0, Math.Max(0.01, Math.Min(1, mk.H)) * th / 2.0);
+                    var fe = Math.Max(1.0, Math.Max(0, Math.Min(0.5, mk.Feather)) * tw);
+                    var left = mcx - mhw; var right = mcx + mhw;
+                    var top = mcy - mhh; var bottom = mcy + mhh;
+                    string aExpr;
+                    if (string.Equals((mk.Shape ?? "rect").Trim(), "ellipse", StringComparison.OrdinalIgnoreCase))
+                        aExpr = $"255*clip((1-(pow((X-{N(mcx)})/{N(mhw)},2)+pow((Y-{N(mcy)})/{N(mhh)},2)))*{N(mhw)}/{N(fe)},0,1)";
+                    else
+                        aExpr = $"255*clip(min((X-{N(left)})/{N(fe)},({N(right)}-X)/{N(fe)}),0,1)*clip(min((Y-{N(top)})/{N(fe)},({N(bottom)}-Y)/{N(fe)}),0,1)";
+                    if (mk.Invert) aExpr = "255-(" + aExpr + ")";
+                    sb.Append($",geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{aExpr}'");
+                }
+
                 if (fadeIn > 0.01)
                 {
                     var st = clip.Start - t0 + fadeDelay;
@@ -399,8 +443,14 @@ namespace Quiddre
                 var clip = tc.clip;
                 var spec = clip.TextOr();
                 var txtFile = Path.Combine(ctx.TxtDir, clip.Id + ".txt");
-                Directory.CreateDirectory(ctx.TxtDir);
-                File.WriteAllText(txtFile, spec.Content ?? "", new UTF8Encoding(false));
+                // 分段渲染是并行的，同一段文字文件可能被两个渲染进程同时写，
+                // 内容完全一样，谁写都行，被占用就跳过，不要让整个段渲染失败。
+                try
+                {
+                    Directory.CreateDirectory(ctx.TxtDir);
+                    File.WriteAllText(txtFile, spec.Content ?? "", new UTF8Encoding(false));
+                }
+                catch { }
                 var rel = Path.Combine("tmp", "txt", clip.Id + ".txt").Replace('\\', '/');
 
                 var fontPart = string.IsNullOrWhiteSpace(Settings.Current.FontPath)
@@ -562,7 +612,13 @@ namespace Quiddre
                 }
             }
             args.AddRange(new[] { "-pix_fmt", "yuv420p" });
-            if (preview) args.AddRange(new[] { "-g", "60" });
+            if (preview)
+            {
+                // 关键帧加密到每 30 帧一个（1 秒），并且关掉场景切换自动插关键帧，
+                // 让关键帧位置可预测：拖播放头时解码器最多回退 1 秒，不再"跳一下等好几秒"。
+                // tune fastdecode 让解码端跳过环内滤波的额外开销，预览画面本来就不需要那么精细。
+                args.AddRange(new[] { "-g", "30", "-keyint_min", "15", "-sc_threshold", "0", "-tune", "fastdecode" });
+            }
             if (opt != null && opt.Fps > 0.1) args.AddRange(new[] { "-r", N(opt.Fps) });
 
             if (plan.HasAudio) args.AddRange(new[] { "-c:a", "aac", "-b:a", preview ? "96k" : "192k" });
