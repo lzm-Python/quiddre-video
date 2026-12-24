@@ -632,6 +632,14 @@ namespace Quiddre
                 target.Clips.Add(clip);
                 target.Clips = target.Clips.OrderBy(c => c.Start).ToList();
 
+                // 曲线变速靠预先做好的中间文件生效，这里一设置就丢后台去生成，
+                // 界面不等它；生成完之前预览先按固定速度走，不会卡住操作。
+                if (clip.HasSpeedCurve)
+                    _ = System.Threading.Tasks.Task.Run(async () =>
+                    {
+                        try { await SpeedCurveRenderer.PrepareAll(ctx, CancellationToken.None); } catch { }
+                    });
+
                 if (hadOld && Math.Abs(oldStart - clip.Start) > 0.001)
                 {
                     var delta = clip.Start - oldStart;
