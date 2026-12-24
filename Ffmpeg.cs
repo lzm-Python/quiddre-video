@@ -21,7 +21,56 @@ namespace Quiddre
         public static void Init(AppSettings st)
         {
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            var found = Resolve(st?.FfmpegPath, ExeName, baseDir);
+            if (!File.Exists(found)) EnsureDeployed(baseDir);
             Exe = Resolve(st?.FfmpegPath, ExeName, baseDir);
+        }
+
+        /// <summary>
+        /// 发行包里 ffmpeg 不直接放二进制，而是压成 tools\ffmpeg.cab（61.5MB → 17.4MB），
+        /// 下载包能小三分之一。第一次运行时用系统自带的 expand.exe 解出来，
+        /// 不引入任何第三方解压库；解完就一直在，后续启动不重复解。
+        /// </summary>
+        public static void EnsureDeployed(string baseDir)
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            try
+            {
+                var tools = Path.Combine(baseDir, "tools");
+                var exe = Path.Combine(tools, ExeName);
+                if (File.Exists(exe) && new FileInfo(exe).Length > 4L * 1024 * 1024) return;
+                var cab = Path.Combine(tools, "ffmpeg.cab");
+                if (!File.Exists(cab)) return;
+
+                var tmp = Path.Combine(Path.GetTempPath(), "qvideo_ff_" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                Directory.CreateDirectory(tmp);
+                try
+                {
+                    var psi = new ProcessStartInfo("expand.exe", $"\"{cab}\" -F:{ExeName} \"{tmp}\"")
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true
+                    };
+                    using (var p = Process.Start(psi))
+                    {
+                        if (p != null) p.WaitForExit(180000);
+                    }
+                    // expand 解出来的文件名不一定叫 ffmpeg.exe（它按 cab 基名命名），
+                    // 所以按体积认那个大文件，再改名搬回去。
+                    var got = Directory.GetFiles(tmp)
+                        .OrderByDescending(f => new FileInfo(f).Length)
+                        .FirstOrDefault(f => new FileInfo(f).Length > 4L * 1024 * 1024);
+                    if (got != null)
+                    {
+                        try { if (File.Exists(exe)) File.Delete(exe); } catch { }
+                        File.Move(got, exe);
+                    }
+                }
+                finally { try { Directory.Delete(tmp, true); } catch { } }
+            }
+            catch { }
         }
 
         static string Resolve(string configured, string fileName, string baseDir)
@@ -170,7 +219,7 @@ namespace Quiddre
         }
 
         public static async Task<int> RunAsync(IEnumerable<string> args, string workingDir, double totalSeconds,
-            Action<string> onLog, Action<double> onProgress, CancellationToken ct)
+            Action<string> onLog, Action<double> onProgress, CancellationToken ct, bool lowPriority = false)
         {
             var psi = new ProcessStartInfo(Exe)
             {
@@ -186,6 +235,9 @@ namespace Quiddre
             using var p = new Process();
             p.StartInfo = psi;
             p.Start();
+            // 后台渲染降优先级：预览/导出还在跑的时候，播放线程和界面不能被它压住，
+            // 这就是以前"播一会儿卡一下"的直接来源之一。
+            if (lowPriority) { try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { } }
             var log = new StringBuilder();
             using var reg = ct.Register(() => { try { if (!p.HasExited) p.Kill(); } catch { } });
 
