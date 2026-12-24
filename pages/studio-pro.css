@@ -203,3 +203,12 @@ html[data-theme="light"] #cmdMask { background: rgba(58, 48, 30, .22); }
 .kcval{width:38px;text-align:right;font-size:11px;color:var(--text);font-weight:400}
 .kcpre{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .kdot.bez{background:var(--gold);box-shadow:0 0 0 1px var(--input) inset}
+
+/* ───────── 2.2.0：蒙版 / 抠像 / 变速面板 ───────── */
+.xsec{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+.xsec-h{font-size:11px;color:var(--dim2);letter-spacing:.04em;margin-bottom:8px}
+.xck{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text);margin:2px 0 8px;cursor:pointer;user-select:none}
+.xck input{width:13px;height:13px;accent-color:var(--gold);cursor:pointer}
+#pExtra select{flex:1;min-width:0;height:24px;border:1px solid var(--line);border-radius:7px;background:var(--input);color:var(--text);font-size:12px;padding:0 6px}
+#pExtra input[type=color]{width:34px;height:22px;padding:0;border:1px solid var(--line);border-radius:6px;background:transparent;cursor:pointer}
+.xhint{font-size:11px;color:var(--dim2);line-height:1.5;margin-top:6px}
