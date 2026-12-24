@@ -114,6 +114,23 @@ namespace Quiddre
 
         string FullFile() => Path.Combine(_ctx.PreviewDir, Key() + ".mp4");
 
+        /// <summary>跨线程播事件：分段渲染的进度回调来自线程池，不能直接碰界面。</summary>
+        void Report(bool busy, string msg)
+        {
+            var app = System.Windows.Application.Current;
+            if (app != null && !app.Dispatcher.CheckAccess())
+                app.Dispatcher.BeginInvoke(new Action(() => BusyChanged?.Invoke(busy, msg)));
+            else BusyChanged?.Invoke(busy, msg);
+        }
+
+        void ReportError(string msg)
+        {
+            var app = System.Windows.Application.Current;
+            if (app != null && !app.Dispatcher.CheckAccess())
+                app.Dispatcher.BeginInvoke(new Action(() => Error?.Invoke(msg)));
+            else Error?.Invoke(msg);
+        }
+
         async Task<string> EnsureFull(bool quiet, CancellationToken token)
         {
             var len = _ctx.Timeline.Length;
@@ -130,24 +147,41 @@ namespace Quiddre
                 if (token.IsCancellationRequested) return null;
 
                 var (w, h) = ProxySize();
-                if (!quiet) BusyChanged?.Invoke(true, $"正在生成预览（{len:0} 秒）…");
+                if (!quiet) Report(true, "正在准备预览…");
                 try
                 {
                     Directory.CreateDirectory(_ctx.PreviewDir);
                     Directory.CreateDirectory(_ctx.TmpDir);
-                    var tmp = Path.Combine(_ctx.TmpDir, Path.GetFileNameWithoutExtension(file) + "_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".mp4");
-                    var plan = GraphBuilder.Build(_ctx, 0, len, w, h, true, tmp, _ctx.CacheDir);
-                    var rc = await Ffmpeg.RunAsync(plan.Args, _ctx.CacheDir, len, null, null, token);
-                    if (token.IsCancellationRequested) { TryDelete(tmp); return null; }
-                    if (rc != 0 || !File.Exists(tmp)) { Error?.Invoke("预览渲染失败（ffmpeg 退出码 " + rc + "）"); TryDelete(tmp); return null; }
-                    if (File.Exists(file)) TryDelete(file);
-                    try { File.Move(tmp, file); }
-                    catch { TryDelete(tmp); if (!File.Exists(file)) return null; }
-                    return file;
+
+                    // 分段渲染：只补缺的段，已有的段直接复用，
+                    // 所以时间线只动一个片段时，通常只重渲一两段就完事。
+                    var lastPct = -1;
+                    var ok = await PreviewCache.EnsureAll(_ctx, w, h, len, p =>
+                    {
+                        var pct = (int)Math.Round(p * 100);
+                        if (pct == lastPct) return;
+                        lastPct = pct;
+                        if (!quiet) Report(true, $"正在准备预览 {pct}%");
+                    }, token);
+                    if (token.IsCancellationRequested) return null;
+                    if (!ok)
+                    {
+                        ReportError("预览分段渲染失败，先确认素材文件还在");
+                        return null;
+                    }
+
+                    var list = PreviewCache.Plan(_ctx, w, h, len);
+                    if (!await PreviewCache.Concat(_ctx, list, file))
+                    {
+                        ReportError("预览拼接失败");
+                        return null;
+                    }
+                    PreviewCache.Trim(_ctx);
+                    return File.Exists(file) ? file : null;
                 }
                 catch (OperationCanceledException) { return null; }
-                catch (Exception ex) { Error?.Invoke(ex.Message); return null; }
-                finally { if (!quiet) BusyChanged?.Invoke(false, null); }
+                catch (Exception ex) { ReportError(ex.Message); return null; }
+                finally { if (!quiet) Report(false, null); }
             }
             finally { FfGate.Release(); }
         }
@@ -256,7 +290,7 @@ namespace Quiddre
             if (!await OpenAndPosition(path, t, keepPlaying)) return;
         }
 
-        /// <summary>时间线内容变了：重新生成代理并刷新当前画面。</summary>
+        /// <summary>时间线内容变了：作废旧代理，停一下再重建，避免连续拖动时反复渲染。</summary>
         public void Invalidate()
         {
             _seq++;
@@ -264,7 +298,16 @@ namespace Quiddre
             _opened = false;
             _loadedFile = null;
             try { _mp.Close(); } catch { }
-            _ = PrewarmThenShowFrame();
+            var my = _seq;
+            _ = DebouncedRebuild(my);
+        }
+
+        /// <summary>450 毫秒防抖：连着拖片段、连着改参数时只在停下来之后渲染一次。</summary>
+        async Task DebouncedRebuild(int my)
+        {
+            try { await Task.Delay(450); } catch { return; }
+            if (my != _seq) return;
+            await PrewarmThenShowFrame();
         }
 
         async Task PrewarmThenShowFrame()
