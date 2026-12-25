@@ -9,7 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <InvariantGlobalization>false</InvariantGlobalization>
-    <Version>2.2.1</Version>
+    <Version>2.3.0</Version>
     <!-- Linux 无 System.Speech，用条件编译切到 espeak-ng -->
     <DefineConstants>$(DefineConstants);QUIDDRE_CORE</DefineConstants>
   </PropertyGroup>
