@@ -624,8 +624,18 @@ const KEY_CH = [
   { k: 'y', label: '位置 Y', base: 'y', min: -1920, max: 1920, step: 1, fmt: v => String(Math.round(v)) },
   { k: 'scale', label: '缩放', base: 'scale', min: 0.1, max: 3, step: 0.01, fmt: v => v.toFixed(2) },
   { k: 'rotation', label: '旋转', base: 'rotation', min: -180, max: 180, step: 1, fmt: v => String(Math.round(v)) },
+  { k: 'maskx', label: '蒙版 中心 X', base: 'mask.x', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+  { k: 'masky', label: '蒙版 中心 Y', base: 'mask.y', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+  { k: 'maskw', label: '蒙版 宽', base: 'mask.w', min: 0.02, max: 1.5, step: 0.01, fmt: v => v.toFixed(2) },
+  { k: 'maskh', label: '蒙版 高', base: 'mask.h', min: 0.02, max: 1.5, step: 0.01, fmt: v => v.toFixed(2) },
   { k: 'volume', label: '音量', base: 'volume', min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) }
 ];
+
+/* base 支持 a.b 这种路径，蒙版那几个参数是挂在 clip.mask 下面的 */
+function baseVal(o, p) {
+  if (p == null) return null;
+  return p.split('.').reduce((a, k) => (a == null ? null : a[k]), o);
+}
 
 function easeN(e, p) {
   p = Math.max(0, Math.min(1, p));
@@ -693,7 +703,8 @@ async function setKeyVal(c, ch, t, v) {
   // 第一次打点顺手把 0 秒也钉住，否则整段都被这一个值带跑
   if (arr.length === 0) {
     const base = KEY_CH.find(x => x.k === ch);
-    arr.push({ t: 0, v: c[base ? base.base : ch] == null ? v : c[base ? base.base : ch], ease: 'linear' });
+    const bv = base ? baseVal(c, base.base) : null;
+    arr.push({ t: 0, v: bv == null ? v : bv, ease: 'linear' });
   }
   const i = arr.findIndex(k => Math.abs(k.t - t) < 0.03);
   if (i >= 0) arr[i].v = v;
@@ -821,7 +832,7 @@ function renderKeys() {
 
   const rows = KEY_CH.map(ch => {
     const keys = (kt[ch.k] || []).slice().sort((a, b) => a.t - b.t);
-    const cur = keyVal(keys, tL, c[ch.base] == null ? 0 : c[ch.base]);
+    const cur = keyVal(keys, tL, baseVal(c, ch.base) == null ? 0 : baseVal(c, ch.base));
     const dots = keys.map(k => {
       const near = Math.abs(k.t - tL) < 0.03;
       const bez = isBez(k) ? ' bez' : '';
@@ -1086,6 +1097,29 @@ function mountExtra() {
   pane.appendChild(d);
   d.addEventListener('input', onExtraInput);
   d.addEventListener('change', onExtraChange);
+  d.addEventListener('click', onExtraKey);
+}
+
+/* 蒙版那几行右边的「打点」：把滑杆当前值在播放头处钉成关键帧。
+   打之前先确保蒙版是开着的，否则打完看不到变化，容易以为没生效。 */
+async function onExtraKey(e) {
+  const b = e.target.closest && e.target.closest('.xkey');
+  if (!b) return;
+  e.preventDefault();
+  const c = extraSel();
+  if (!c) return;
+  const ch = b.dataset.key;
+  const keyEl = b.dataset.kv;
+  const m = maskOf(c);
+  if (!m.enabled) { m.enabled = true; }
+  const t = Math.max(0, Math.min(c.duration || 1, (S.t || 0) - (c.start || 0)));
+  const v = {
+    maskx: m.x, masky: m.y,
+    maskw: m.w, maskh: m.h
+  }[ch];
+  await setKeyVal(c, ch, t, v == null ? 0.5 : v);
+  paintExtra();
+  try { if (typeof renderKeys === 'function') renderKeys(); } catch (err) { }
 }
 
 function extraSel() { try { return sel(); } catch (e) { return null; } }
@@ -1117,10 +1151,11 @@ function paintExtra() {
   const kc = c.keyColor || {};
   const sp = Array.isArray(c.speedCurve) && c.speedCurve.length >= 2;
   const s3 = curve3(c);
-  const rg = (k, label, v, min, max, step, unit) => `
+  const rg = (k, label, v, min, max, step, unit, kch) => `
     <div class="row"><label>${label}</label>
       <input type="range" data-x="${k}" min="${min}" max="${max}" step="${step}" value="${v}">
-      <span class="val">${(+v).toFixed(2)}${unit || ''}</span></div>`;
+      <span class="val">${(+v).toFixed(2)}${unit || ''}</span>
+      ${kch ? `<button class="kbtn xkey" data-key="${kch}" data-kv="${k}" title="把当前值在播放头处打成关键帧">打点</button>` : ''}</div>`;
 
   box.innerHTML = `
     <div class="xsec">
@@ -1131,12 +1166,13 @@ function paintExtra() {
           <option value="rect" ${(mk.shape || 'rect') === 'rect' ? 'selected' : ''}>矩形</option>
           <option value="ellipse" ${mk.shape === 'ellipse' ? 'selected' : ''}>椭圆</option>
         </select></div>
-      ${rg('mask.x', '中心 X', mk.x ?? 0.5, 0, 1, 0.01)}
-      ${rg('mask.y', '中心 Y', mk.y ?? 0.5, 0, 1, 0.01)}
-      ${rg('mask.w', '宽度', mk.w ?? 0.6, 0.05, 1.5, 0.01)}
-      ${rg('mask.h', '高度', mk.h ?? 0.6, 0.05, 1.5, 0.01)}
+      ${rg('mask.x', '中心 X', mk.x ?? 0.5, 0, 1, 0.01, '', 'maskx')}
+      ${rg('mask.y', '中心 Y', mk.y ?? 0.5, 0, 1, 0.01, '', 'masky')}
+      ${rg('mask.w', '宽度', mk.w ?? 0.6, 0.05, 1.5, 0.01, '', 'maskw')}
+      ${rg('mask.h', '高度', mk.h ?? 0.6, 0.05, 1.5, 0.01, '', 'maskh')}
       ${rg('mask.feather', '羽化', mk.feather ?? 0.04, 0, 0.5, 0.01)}
       <label class="xck"><input type="checkbox" data-x="mask.invert" ${mk.invert ? 'checked' : ''}> 反转（挖洞）</label>
+      <div class="xhint">蒙版的中心与宽高都能打关键帧：把播放头挪到位、按下那行的「打点」，蒙版就会跟着走过去。羽化目前是整段固定的。</div>
     </div>
 
     <div class="xsec">
