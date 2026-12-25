@@ -9,7 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <InvariantGlobalization>false</InvariantGlobalization>
-    <Version>1.5.2</Version>
+    <Version>2.2.1</Version>
     <!-- Linux 无 System.Speech，用条件编译切到 espeak-ng -->
     <DefineConstants>$(DefineConstants);QUIDDRE_CORE</DefineConstants>
   </PropertyGroup>
@@ -27,6 +27,8 @@
     <Compile Include="..\QuiddreVideo\SelfTest.cs" Link="Shared\SelfTest.cs" />
     <Compile Include="..\QuiddreVideo\Qvd.cs" Link="Shared\Qvd.cs" />
     <Compile Include="..\QuiddreVideo\EditorApi.cs" Link="Shared\EditorApi.cs" />
+    <Compile Include="..\QuiddreVideo\PreviewCache.cs" Link="Shared\PreviewCache.cs" />
+    <Compile Include="..\QuiddreVideo\SpeedCurveRenderer.cs" Link="Shared\SpeedCurveRenderer.cs" />
     <Compile Include="..\QuiddreVideo\Studio.cs" Link="Shared\Studio.cs" />
   </ItemGroup>
 
@@ -43,6 +45,8 @@
     <Compile Include="../SelfTest.cs" Link="Shared/SelfTest.cs" />
     <Compile Include="../Qvd.cs" Link="Shared/Qvd.cs" />
     <Compile Include="../EditorApi.cs" Link="Shared/EditorApi.cs" />
+    <Compile Include="../PreviewCache.cs" Link="Shared/PreviewCache.cs" />
+    <Compile Include="../SpeedCurveRenderer.cs" Link="Shared/SpeedCurveRenderer.cs" />
     <Compile Include="../Studio.cs" Link="Shared/Studio.cs" />
   </ItemGroup>
 
