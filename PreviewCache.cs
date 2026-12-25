@@ -143,7 +143,7 @@ namespace Quiddre
                     var plan = GraphBuilder.Build(ctx, t0, t1, w, h, true, tmp, ctx.CacheDir);
                     var tail = new StringBuilder();
                     Action<string> onLog = line => { lock (tail) { if (tail.Length < 6000) tail.AppendLine(line); } };
-                    var rc = await Ffmpeg.RunAsync(plan.Args, ctx.CacheDir, t1 - t0, onLog, null, ct, true)
+                    var rc = await Ffmpeg.RunAsync(plan.Args, ctx.CacheDir, t1 - t0, onLog, null, ct, true, idle: true)
                         .ConfigureAwait(false);
                     if (rc == 0 && File.Exists(tmp) && new FileInfo(tmp).Length > 512)
                     {
