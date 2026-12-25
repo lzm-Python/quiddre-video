@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Controls;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using Path = System.IO.Path;
 
@@ -30,6 +31,19 @@ namespace Quiddre
         readonly MediaPlayer _mp = new MediaPlayer();
         readonly VideoDrawing _vd = new VideoDrawing();
         readonly DrawingBrush _brush;
+        /// <summary>
+        /// 第二套播放器：切源前先在它上面把整条文件打开、定位、起播，
+        /// 等它真的出画了再把画层换过去，这样换源那一下不会黑。
+        /// </summary>
+        readonly MediaPlayer _mpB = new MediaPlayer();
+        readonly VideoDrawing _vdB = new VideoDrawing();
+        readonly DrawingBrush _brushB;
+        Rectangle _rectA;
+        Rectangle _rectB;
+        bool _onB;
+        bool _armBusy;
+        bool _armed;
+        double _vol = 1;
         readonly ProjectContext _ctx;
 
         public double Playhead { get; private set; }
@@ -37,9 +51,20 @@ namespace Quiddre
 
         public double Volume
         {
-            get => _mp.Volume;
-            set => _mp.Volume = Math.Max(0, Math.Min(1, value));
+            get => _vol;
+            set
+            {
+                _vol = Math.Max(0, Math.Min(1, value));
+                try
+                {
+                    if (_onB) { _mpB.Volume = _vol; _mp.Volume = 0; }
+                    else { _mp.Volume = _vol; _mpB.Volume = 0; }
+                }
+                catch { }
+            }
         }
+
+        MediaPlayer Active => _onB ? _mpB : _mp;
 
         static readonly SemaphoreSlim FfGate = new SemaphoreSlim(1, 1);
         readonly SemaphoreSlim _loadGate = new SemaphoreSlim(1, 1);
@@ -61,6 +86,29 @@ namespace Quiddre
         /// <summary>超过这个长度的工程不再一次性渲染，避免等太久。</summary>
         const double MaxFullSeconds = 900;
 
+        /// <summary>
+        /// 一开播先渲多少秒。默认 36 秒（多数短视频整条都在里面，永远不会切源）；
+        /// 环境变量 QVIDEO_FRONT_SECS 可以调小，用来压测切源那一下。
+        /// </summary>
+        public static double FrontSeconds = 36;
+        /// <summary>前置至少几段，段太短时免得只渲一两段就开播。</summary>
+        public static int MinFrontSegs = 6;
+
+        static PreviewController()
+        {
+            try
+            {
+                var v = Environment.GetEnvironmentVariable("QVIDEO_FRONT_SECS");
+                if (v != null && double.TryParse(v, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var sec) && sec > 0)
+                {
+                    FrontSeconds = Math.Max(4, sec);
+                    MinFrontSegs = 2;
+                }
+            }
+            catch { }
+        }
+
         public PreviewController(Border surface, ProjectContext ctx)
         {
             _ctx = ctx;
@@ -77,7 +125,30 @@ namespace Quiddre
                 AlignmentX = AlignmentX.Center,
                 AlignmentY = AlignmentY.Center
             };
-            if (surface != null) surface.Background = _brush;
+            // 第二套播放器平时静音、画层透明，只在切源那一瞬间顶上来
+            _mpB.ScrubbingEnabled = true;
+            _mpB.Volume = 0;
+            _vdB.Player = _mpB;
+            _vdB.Rect = new Rect(0, 0, w0, h0);
+            _brushB = new DrawingBrush(_vdB)
+            {
+                Stretch = Stretch.Uniform,
+                ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = new Rect(0, 0, w0, h0),
+                AlignmentX = AlignmentX.Center,
+                AlignmentY = AlignmentY.Center
+            };
+            if (surface != null)
+            {
+                // 两个画层叠在同一个 Grid 里，交叉淡出只改 Opacity，不动布局
+                _rectA = new Rectangle { Fill = _brush };
+                _rectB = new Rectangle { Fill = _brushB, Opacity = 0 };
+                var host = new Grid();
+                host.Children.Add(_rectA);
+                host.Children.Add(_rectB);
+                surface.Background = null;
+                surface.Child = host;
+            }
             _mp.MediaEnded += OnEnded;
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
             _timer.Tick += OnTick;
@@ -97,24 +168,149 @@ namespace Quiddre
         {
             if (!IsPlaying) return;
             double t;
-            try { t = _mp.Position.TotalSeconds; } catch { return; }
-            // 短文件快播完时若整条已经就绪，趁段尾静默换过去，别让用户播到边界就停住
-            if (_fullReady && _fullPath != null && _frontEnd > 0.2
-                && (_loadedFile == null || !string.Equals(_loadedFile, _fullPath, StringComparison.OrdinalIgnoreCase))
-                && t > _frontEnd - 1.6)
+            try { t = Active.Position.TotalSeconds; } catch { return; }
+
+            // 短文件快播完时整条若已就绪：先在第二套播放器上把整条打开、对到同一时刻起播，
+            // 等它真的出画了再换画层，换源那一下就不会黑。
+            bool onShort = _fullPath == null || _loadedFile == null
+                           || !string.Equals(_loadedFile, _fullPath, StringComparison.OrdinalIgnoreCase);
+            if (!_onB && _fullReady && _fullPath != null && _frontEnd > 0.2 && onShort
+                && !_switching && !_armBusy && !_armed && t > _frontEnd - 3.2)
+            {
+                _ = ArmFull(t);
+            }
+            if (!_onB && _armed && _fullPath != null)
+            {
+                double tb = -1;
+                try { tb = _mpB.Position.TotalSeconds; } catch { tb = -1; }
+                if (tb >= 0 && (tb >= t - 0.30 || t > _frontEnd - 0.15))
+                {
+                    SwapToB(tb > 0 ? tb : t);
+                    try { t = _mpB.Position.TotalSeconds; } catch { }
+                }
+            }
+            // 兜底：预起播没赶上（文件太大或解码慢），逼到边界就硬切，至少不卡在段尾不动
+            if (!_onB && _fullReady && _fullPath != null && _frontEnd > 0.2 && onShort && t > _frontEnd - 0.75)
             {
                 _ = SwitchToFull(t);
                 return;
             }
+
             if (Math.Abs(t - Playhead) < 0.004) return;
             Playhead = t;
             PlayheadChanged?.Invoke(t);
         }
 
-        void OnEnded(object sender, EventArgs e)
+        /// <summary>在第二套播放器上预起播整条文件，位置对齐到 t。失败就放着，兜底走硬切。</summary>
+        async Task ArmFull(double t)
         {
+            if (_armBusy || _onB || _fullPath == null) return;
+            _armBusy = true;
+            var my = _seq;
+            try
+            {
+                var (w, h) = ProxySize();
+                _vdB.Rect = new Rect(0, 0, w, h);
+                _brushB.Viewbox = new Rect(0, 0, w, h);
+                _mpB.Volume = 0;
+                var ready = new TaskCompletionSource<bool>();
+                EventHandler onOpen = null;
+                onOpen = (a, b) => { try { _mpB.MediaOpened -= onOpen; } catch { } ready.TrySetResult(true); };
+                _mpB.MediaOpened += onOpen;
+                try { _mpB.Open(new Uri(_fullPath)); }
+                catch { try { _mpB.MediaOpened -= onOpen; } catch { } return; }
+                var done = await Task.WhenAny(ready.Task, Task.Delay(2600));
+                try { _mpB.MediaOpened -= onOpen; } catch { }
+                if (done != ready.Task || my != _seq || _onB || !IsPlaying)
+                {
+                    Log($"预起播放弃 原因={(done != ready.Task ? "打开超时" : my != _seq ? "序号变了" : !IsPlaying ? "已暂停" : "已在B")}");
+                    try { _mpB.Close(); } catch { }
+                    return;
+                }
+                // 稍微往前一点定位：两路解码器速度不可能完全一致，给点余量，
+                // 交换时 B 基本追平或略领先，画面不会往后退
+                _mpB.Position = TimeSpan.FromSeconds(Math.Max(0, t + 0.15));
+                _mpB.Play();
+                _armed = true;
+                Log($"预起播就绪 对齐 {t:0.00}s");
+            }
+            catch { try { _mpB.Close(); } catch { } }
+            finally { _armBusy = false; }
+        }
+
+        /// <summary>把显示层与声音交给第二套播放器，主播放器退到后台停住。</summary>
+        void SwapToB(double t)
+        {
+            if (_onB) return;
+            _onB = true;
+            _armed = false;
+            try
+            {
+                if (_rectB != null) _rectB.Opacity = 1;
+                if (_rectA != null) _rectA.Opacity = 0;
+            }
+            catch { }
+            try { _mpB.Volume = _vol; } catch { }
+            try { _mp.Pause(); _mp.Volume = 0; } catch { }
+            _loadedFile = _fullPath;
+            _opened = true;
+            Log($"换层到整条 {t:0.00}s（无黑屏）");
+            Playhead = Math.Max(0, t);
+            PlayheadChanged?.Invoke(Playhead);
+        }
+
+        /// <summary>退回主播放器。keepFile=false 时连第二套的源一起关掉，避免占着解码器。</summary>
+        void ResetB(bool keepFile = false)
+        {
+            _armed = false;
+            _armBusy = false;
+            if (_onB)
+            {
+                _onB = false;
+                try
+                {
+                    if (_rectB != null) _rectB.Opacity = 0;
+                    if (_rectA != null) _rectA.Opacity = 1;
+                }
+                catch { }
+            }
+            try { _mpB.Pause(); } catch { }
+            if (!keepFile) { try { _mpB.Close(); } catch { } }
+            try { _mp.Volume = _vol; } catch { }
+        }
+
+        async void OnEnded(object sender, EventArgs e)
+        {
+            var len = _ctx.Timeline.Length;
+            var played = Playhead;
+            // 播完的只是"前置那一段"，整条还在后台渲：这不是播完，暂停这一格等它渲好接着播
+            if (_fullPath == null && len > played + 0.6 && _seq > 0)
+            {
+                IsPlaying = false;
+                try { _mp.Pause(); } catch { }
+                Report(false, "后面的部分还在渲染，渲好自动接着播…");
+                string f = null;
+                try { f = await EnsureFull(true, CancellationToken.None, 0); } catch { }
+                if (f != null)
+                {
+                    _fullPath = f;
+                    _fullReady = true;
+                    _frontEnd = 0;
+                    if (await OpenAndPosition(f, played, true))
+                    {
+                        IsPlaying = true;
+                        Report(false, null);
+                        PlayheadChanged?.Invoke(played);
+                        return;
+                    }
+                }
+                Report(false, null);
+                Playhead = played;
+                PlayheadChanged?.Invoke(played);
+                return;
+            }
             IsPlaying = false;
-            Playhead = Math.Max(0, _ctx.Timeline.Length);
+            Playhead = Math.Max(0, len);
             PlayheadChanged?.Invoke(Playhead);
         }
 
@@ -207,6 +403,8 @@ namespace Quiddre
         {
             if (_switching || _fullPath == null) return;
             _switching = true;
+            Log($"兜底硬切 {t:0.00}s（预起播没赶上）");
+            ResetB(false);
             try { await OpenAndPosition(_fullPath, t, IsPlaying); }
             catch { }
             finally { _switching = false; }
@@ -303,6 +501,17 @@ namespace Quiddre
         async Task<bool> OpenAndPosition(string path, double offset, bool play)
         {
             if (path == null) return false;
+            if (_onB && path != null && !string.Equals(path, _fullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                // 要打开的不是第二套正在播的那个文件，先退回主画层
+                try
+                {
+                    if (_rectB != null) _rectB.Opacity = 0;
+                    if (_rectA != null) _rectA.Opacity = 1;
+                }
+                catch { }
+                _onB = false;
+            }
             await _loadGate.WaitAsync();
             try
             {
@@ -345,6 +554,16 @@ namespace Quiddre
 
         public async Task Play()
         {
+            // 已经在第二套播放器上播整条了，直接续播，别把源再开一遍
+            if (_onB && _fullPath != null
+                && string.Equals(_loadedFile, _fullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                try { _mpB.Play(); } catch { }
+                IsPlaying = true;
+                PlayheadChanged?.Invoke(Playhead);
+                return;
+            }
+            ResetB(false);
             var my = ++_seq;
             var full = FullFile();
             var hasFull = File.Exists(full) && new FileInfo(full).Length > 1024;
@@ -364,7 +583,7 @@ namespace Quiddre
                 var fps = _ctx.Timeline.Fps > 0.1 ? _ctx.Timeline.Fps : 30;
                 var segLen = PreviewCache.SegLen(fps);
                 var total = PreviewCache.SegCount(Math.Min(_ctx.Timeline.Length, MaxFullSeconds), segLen);
-                var want = Math.Max(6, (int)Math.Ceiling(36.0 / segLen));
+                var want = Math.Max(MinFrontSegs, (int)Math.Ceiling(FrontSeconds / segLen));
                 var r = await EnsureFront(Math.Min(want, Math.Max(1, total)), false, CancellationToken.None);
                 if (my != _seq) return;
                 path = r.path;
@@ -384,13 +603,14 @@ namespace Quiddre
         public void Pause()
         {
             IsPlaying = false;
-            try { _mp.Pause(); } catch { }
+            try { Active.Pause(); } catch { }
         }
 
         public void Stop()
         {
             IsPlaying = false;
             Playhead = 0;
+            ResetB(true);
             try { _mp.Pause(); _mp.Position = TimeSpan.Zero; } catch { }
             PlayheadChanged?.Invoke(0);
         }
@@ -406,6 +626,8 @@ namespace Quiddre
 
         async Task SeekAsync(double t)
         {
+            // 拖动/跳转统一交给主播放器：先把第二套退掉，否则两路画面会打架
+            ResetB(false);
             var my = ++_seq;
             var keepPlaying = IsPlaying;
             var full = FullFile();
@@ -426,7 +648,7 @@ namespace Quiddre
             var fps = _ctx.Timeline.Fps > 0.1 ? _ctx.Timeline.Fps : 30;
             var segLen = PreviewCache.SegLen(fps);
             var total = PreviewCache.SegCount(Math.Min(_ctx.Timeline.Length, MaxFullSeconds), segLen);
-            var k = Math.Min(total, Math.Max(6, (int)Math.Ceiling((t + 2.0) / segLen)));
+            var k = Math.Min(total, Math.Max(MinFrontSegs, (int)Math.Ceiling((t + 2.0) / segLen)));
             var r = await EnsureFront(k, false, CancellationToken.None);
             if (my != _seq) return;
             if (r.path == null) return;
@@ -445,6 +667,7 @@ namespace Quiddre
             _fullPath = null;
             _fullReady = false;
             _frontEnd = 0;
+            ResetB(false);
             try { _mp.Close(); } catch { }
             var my = _seq;
             _ = DebouncedRebuild(my);
@@ -460,11 +683,12 @@ namespace Quiddre
 
         async Task PrewarmThenShowFrame()
         {
+            ResetB(false);
             // 只预热最前面几段：出首帧快，剩下的等真正播放或拖动时再补
             var fps = _ctx.Timeline.Fps > 0.1 ? _ctx.Timeline.Fps : 30;
             var segLen = PreviewCache.SegLen(fps);
             var total = PreviewCache.SegCount(Math.Min(_ctx.Timeline.Length, MaxFullSeconds), segLen);
-            var want = Math.Max(6, (int)Math.Ceiling(36.0 / segLen));
+            var want = Math.Max(MinFrontSegs, (int)Math.Ceiling(FrontSeconds / segLen));
             var r = await EnsureFront(Math.Min(want, Math.Max(1, total)), true, CancellationToken.None);
             if (r.path == null) return;
             _frontEnd = r.span;
@@ -478,6 +702,17 @@ namespace Quiddre
         }
 
         static void TryDelete(string p) { try { if (File.Exists(p)) File.Delete(p); } catch { } }
+
+        /// <summary>切源诊断：每次预起播、换层、兜底硬切都记一行，出问题直接看这里。</summary>
+        internal static void Log(string msg)
+        {
+            try
+            {
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "quiddre_switch.log"),
+                    DateTime.Now.ToString("HH:mm:ss.fff") + "  " + msg + Environment.NewLine);
+            }
+            catch { }
+        }
     }
 }
 
