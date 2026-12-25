@@ -1531,8 +1531,11 @@ namespace Quiddre
                     case "masky": kt.MaskY = clean; break;
                     case "maskw": kt.MaskW = clean; break;
                     case "maskh": kt.MaskH = clean; break;
+                    case "maskfeather": kt.MaskFeather = clean; break;
+                    case "keysimilarity": kt.KeySimilarity = clean; break;
+                    case "keyblend": kt.KeyBlend = clean; break;
                     default:
-                        ApiServer.Write(client, 400, new { ok = false, error = "通道只能是 x / y / rotation / scale / volume / opacity / maskx / masky / maskw / maskh" });
+                        ApiServer.Write(client, 400, new { ok = false, error = "通道只能是 x / y / rotation / scale / volume / opacity / maskx / masky / maskw / maskh / maskfeather / keysimilarity / keyblend" });
                         return;
                 }
                 // 六条通道全空就把整个对象摘掉，工程文件里不留下空壳
@@ -1618,7 +1621,8 @@ namespace Quiddre
                     {
                         var shift = bounds[i] - start0;
                         foreach (var ch in new[] { nc.Keys.X, nc.Keys.Y, nc.Keys.Rotation, nc.Keys.Scale, nc.Keys.Volume,
-                                                   nc.Keys.Opacity, nc.Keys.MaskX, nc.Keys.MaskY, nc.Keys.MaskW, nc.Keys.MaskH })
+                                                   nc.Keys.Opacity, nc.Keys.MaskX, nc.Keys.MaskY, nc.Keys.MaskW, nc.Keys.MaskH,
+                                                   nc.Keys.MaskFeather, nc.Keys.KeySimilarity, nc.Keys.KeyBlend })
                             if (ch != null) foreach (var k in ch) k.T = k.T - shift;
                         nc.Keys = new KeyTrack
                         {
@@ -1631,7 +1635,10 @@ namespace Quiddre
                             MaskX = KeyAnim.Clean(nc.Keys.MaskX, nc.Duration),
                             MaskY = KeyAnim.Clean(nc.Keys.MaskY, nc.Duration),
                             MaskW = KeyAnim.Clean(nc.Keys.MaskW, nc.Duration),
-                            MaskH = KeyAnim.Clean(nc.Keys.MaskH, nc.Duration)
+                            MaskH = KeyAnim.Clean(nc.Keys.MaskH, nc.Duration),
+                            MaskFeather = KeyAnim.Clean(nc.Keys.MaskFeather, nc.Duration),
+                            KeySimilarity = KeyAnim.Clean(nc.Keys.KeySimilarity, nc.Duration),
+                            KeyBlend = KeyAnim.Clean(nc.Keys.KeyBlend, nc.Duration)
                         };
                     }
                     track.Clips.Add(nc);
