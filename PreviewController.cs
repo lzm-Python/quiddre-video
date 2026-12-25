@@ -77,6 +77,7 @@ namespace Quiddre
         bool _fullReady;
         double _frontEnd;
         bool _switching;
+        CancellationTokenSource _warmCts;
         readonly DispatcherTimer _timer;
 
         public event Action<double> PlayheadChanged;
@@ -386,12 +387,28 @@ namespace Quiddre
             finally { FfGate.Release(); }
         }
 
+        /// <summary>把短文件整段读一遍塞进系统文件缓存。
+        /// 后台补渲和拼接会大量写盘、冲刷缓存，先把要播的这几十兆读进内存，
+        /// 播放器读它时就不会被写盘挤掉、在固定位置卡半秒。</summary>
+        static void WarmFileCache(string path)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20);
+                var buf = new byte[1 << 20];
+                while (fs.Read(buf, 0, buf.Length) > 0) { }
+                Log($"短文件预热完成 {new FileInfo(path).Length / 1048576.0:0.0}MB");
+            }
+            catch (Exception ex) { Log("短文件预热失败 " + ex.Message); }
+        }
+
         /// <summary>前几段开播之后，剩下的段在后台继续补，补完再拼成整条。</summary>
         async Task WarmUp(int my)
         {
             try
             {
-                var f = await EnsureFull(true, CancellationToken.None, 1);
+                _warmCts = new CancellationTokenSource();
+                var f = await EnsureFull(true, _warmCts.Token, 1, 0);
                 if (my != _seq) return;
                 if (f != null) { _fullPath = f; _fullReady = true; }
             }
@@ -427,7 +444,7 @@ namespace Quiddre
             else Error?.Invoke(msg);
         }
 
-        async Task<string> EnsureFull(bool quiet, CancellationToken token, int parallel = 0)
+        async Task<string> EnsureFull(bool quiet, CancellationToken token, int parallel = 0, int yieldMs = 0)
         {
             var len = _ctx.Timeline.Length;
             if (len < 0.05) return null;
@@ -458,7 +475,7 @@ namespace Quiddre
                         if (pct == lastPct) return;
                         lastPct = pct;
                         if (!quiet) Report(true, $"正在准备预览 {pct}%");
-                    }, token, parallel);
+                    }, token, parallel, yieldMs, () => IsPlaying);
                     if (token.IsCancellationRequested) return null;
                     if (!ok)
                     {
@@ -589,6 +606,7 @@ namespace Quiddre
                 path = r.path;
                 span = r.span;
                 if (path == null) return;
+                WarmFileCache(path);
                 _frontEnd = span;
                 _fullReady = false;
                 _fullPath = null;
@@ -604,6 +622,31 @@ namespace Quiddre
         {
             IsPlaying = false;
             try { Active.Pause(); } catch { }
+            // 一暂停就把剩下的段全速补渲：用户改参数、看细节的那几秒正好拿来渲，
+            // 再点播放就是整条文件，没有边播边渲的抖动。
+            // 先把慢慢渲的那一路叫停，否则两路会卡在同一把渲染锁上串行。
+            try { _warmCts?.Cancel(); } catch { }
+            FillWhileIdle();
+        }
+
+        /// <summary>空闲时全速补齐整条（没有播放就不必让路，并行数拉满）。</summary>
+        void FillWhileIdle()
+        {
+            if (_fullReady && _fullPath != null) return;
+            if (_ctx.Timeline.Length < 0.05) return;
+            var my = _seq;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var f = await EnsureFull(true, CancellationToken.None, 0, 0);
+                    if (f == null || my != _seq) return;
+                    _fullPath = f;
+                    _fullReady = true;
+                    Log($"暂停期间补齐整条（{_ctx.Timeline.Length:0.0}s）");
+                }
+                catch { }
+            });
         }
 
         public void Stop()
