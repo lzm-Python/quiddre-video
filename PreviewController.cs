@@ -47,6 +47,11 @@ namespace Quiddre
         string _loadedFile;
         bool _opened;
         int _seq;
+        /// <summary>全片（整条时间线）已经渲好的文件，以及"前几段先播"用的边界秒数。</summary>
+        string _fullPath;
+        bool _fullReady;
+        double _frontEnd;
+        bool _switching;
         readonly DispatcherTimer _timer;
 
         public event Action<double> PlayheadChanged;
@@ -93,6 +98,14 @@ namespace Quiddre
             if (!IsPlaying) return;
             double t;
             try { t = _mp.Position.TotalSeconds; } catch { return; }
+            // 短文件快播完时若整条已经就绪，趁段尾静默换过去，别让用户播到边界就停住
+            if (_fullReady && _fullPath != null && _frontEnd > 0.2
+                && (_loadedFile == null || !string.Equals(_loadedFile, _fullPath, StringComparison.OrdinalIgnoreCase))
+                && t > _frontEnd - 1.6)
+            {
+                _ = SwitchToFull(t);
+                return;
+            }
             if (Math.Abs(t - Playhead) < 0.004) return;
             Playhead = t;
             PlayheadChanged?.Invoke(t);
@@ -114,6 +127,91 @@ namespace Quiddre
 
         string FullFile() => Path.Combine(_ctx.PreviewDir, Key() + ".mp4");
 
+        string FrontFile(int segs)
+        {
+            var (w, h) = ProxySize();
+            var src = JsonSerializer.Serialize(_ctx.Timeline) + $"|{w}x{h}|front{segs}|v2";
+            var k = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(src))).Substring(0, 16) + "_" + w + "x" + h;
+            return Path.Combine(_ctx.PreviewDir, "front_" + k + ".mp4");
+        }
+
+        /// <summary>只渲最前面 segCount 段，拼成一个短文件先让播放器跑起来。</summary>
+        async Task<(string path, double span)> EnsureFront(int segCount, bool quiet, CancellationToken token)
+        {
+            var len = _ctx.Timeline.Length;
+            if (len < 0.05) return (null, 0);
+            if (len > MaxFullSeconds) len = MaxFullSeconds;
+            var fps = _ctx.Timeline.Fps > 0.1 ? _ctx.Timeline.Fps : 30;
+            var segLen = PreviewCache.SegLen(fps);
+            var total = PreviewCache.SegCount(len, segLen);
+            var k = Math.Max(1, Math.Min(segCount, total));
+            var span = Math.Min(len, k * segLen);
+            var full = FullFile();
+            // 时间线本来就只有这么几段，那短文件就等于全片，直接归位，省掉后面的切源
+            if (k >= total && File.Exists(full) && new FileInfo(full).Length > 1024)
+                return (full, span);
+            var file = FrontFile(k);
+            if (File.Exists(file) && new FileInfo(file).Length > 1024) return (file, span);
+
+            await FfGate.WaitAsync(token);
+            try
+            {
+                if (File.Exists(file) && new FileInfo(file).Length > 1024) return (file, span);
+                if (k >= total && File.Exists(full) && new FileInfo(full).Length > 1024) return (full, span);
+                var (w, h) = ProxySize();
+                if (!quiet) Report(true, "正在准备预览…");
+                try
+                {
+                    Directory.CreateDirectory(_ctx.PreviewDir);
+                    Directory.CreateDirectory(_ctx.TmpDir);
+                    var ok = await PreviewCache.EnsureRange(_ctx, w, h, len, 0, k, p =>
+                    {
+                        if (!quiet) Report(true, $"正在准备预览 {(int)Math.Round(p * 100)}%");
+                    }, token);
+                    if (!ok) { ReportError("预览分段渲染失败，先确认素材文件还在"); return (null, 0); }
+                    var list = PreviewCache.Plan(_ctx, w, h, len);
+                    if (!await PreviewCache.Concat(_ctx, list.GetRange(0, Math.Min(k, list.Count)), file))
+                    {
+                        ReportError("预览拼接失败");
+                        return (null, 0);
+                    }
+                    if (k >= total && File.Exists(file))
+                    {
+                        TryDelete(full);
+                        try { File.Move(file, full); return (full, span); }
+                        catch { return (file, span); }
+                    }
+                    return (File.Exists(file) ? file : null, span);
+                }
+                catch (OperationCanceledException) { return (null, 0); }
+                catch (Exception ex) { ReportError(ex.Message); return (null, 0); }
+                finally { if (!quiet) Report(false, null); }
+            }
+            finally { FfGate.Release(); }
+        }
+
+        /// <summary>前几段开播之后，剩下的段在后台继续补，补完再拼成整条。</summary>
+        async Task WarmUp(int my)
+        {
+            try
+            {
+                var f = await EnsureFull(true, CancellationToken.None, 1);
+                if (my != _seq) return;
+                if (f != null) { _fullPath = f; _fullReady = true; }
+            }
+            catch { }
+        }
+
+        /// <summary>快播到短文件末尾时静默换到整条文件，之后就一直用整条。</summary>
+        async Task SwitchToFull(double t)
+        {
+            if (_switching || _fullPath == null) return;
+            _switching = true;
+            try { await OpenAndPosition(_fullPath, t, IsPlaying); }
+            catch { }
+            finally { _switching = false; }
+        }
+
         /// <summary>跨线程播事件：分段渲染的进度回调来自线程池，不能直接碰界面。</summary>
         void Report(bool busy, string msg)
         {
@@ -131,7 +229,7 @@ namespace Quiddre
             else Error?.Invoke(msg);
         }
 
-        async Task<string> EnsureFull(bool quiet, CancellationToken token)
+        async Task<string> EnsureFull(bool quiet, CancellationToken token, int parallel = 0)
         {
             var len = _ctx.Timeline.Length;
             if (len < 0.05) return null;
@@ -162,7 +260,7 @@ namespace Quiddre
                         if (pct == lastPct) return;
                         lastPct = pct;
                         if (!quiet) Report(true, $"正在准备预览 {pct}%");
-                    }, token);
+                    }, token, parallel);
                     if (token.IsCancellationRequested) return null;
                     if (!ok)
                     {
@@ -248,9 +346,35 @@ namespace Quiddre
         public async Task Play()
         {
             var my = ++_seq;
-            var path = await EnsureFull(false, CancellationToken.None);
-            if (my != _seq) return;
-            if (path == null) return;
+            var full = FullFile();
+            var hasFull = File.Exists(full) && new FileInfo(full).Length > 1024;
+            string path;
+            double span = 0;
+            if (hasFull)
+            {
+                // 整条已经在缓存里，直接播整条，不存在切源
+                _fullPath = full;
+                _fullReady = true;
+                _frontEnd = 0;
+                path = full;
+            }
+            else
+            {
+                // 先渲前几段就开播，剩下的后台补，长工程第一次打开不用干等
+                var fps = _ctx.Timeline.Fps > 0.1 ? _ctx.Timeline.Fps : 30;
+                var segLen = PreviewCache.SegLen(fps);
+                var total = PreviewCache.SegCount(Math.Min(_ctx.Timeline.Length, MaxFullSeconds), segLen);
+                var want = Math.Max(6, (int)Math.Ceiling(36.0 / segLen));
+                var r = await EnsureFront(Math.Min(want, Math.Max(1, total)), false, CancellationToken.None);
+                if (my != _seq) return;
+                path = r.path;
+                span = r.span;
+                if (path == null) return;
+                _frontEnd = span;
+                _fullReady = false;
+                _fullPath = null;
+                _ = WarmUp(my);
+            }
             if (!await OpenAndPosition(path, Playhead, true)) return;
             if (my != _seq) return;
             IsPlaying = true;
@@ -283,11 +407,32 @@ namespace Quiddre
         async Task SeekAsync(double t)
         {
             var my = ++_seq;
-            var path = await EnsureFull(false, CancellationToken.None);
-            if (my != _seq) return;
-            if (path == null) return;
             var keepPlaying = IsPlaying;
-            if (!await OpenAndPosition(path, t, keepPlaying)) return;
+            var full = FullFile();
+            if (File.Exists(full) && new FileInfo(full).Length > 1024)
+            {
+                await OpenAndPosition(full, t, keepPlaying);
+                return;
+            }
+            // 还在播短文件、目标也在短文件范围内：直接定位，不必为一次拖动去渲整条
+            if (_loadedFile != null && _frontEnd > 0.2
+                && !string.Equals(_loadedFile, _fullPath, StringComparison.OrdinalIgnoreCase)
+                && t <= _frontEnd - 0.05)
+            {
+                await OpenAndPosition(_loadedFile, t, keepPlaying);
+                return;
+            }
+            // 拖到短文件之外：把短文件扩到目标位置再定位，只渲到那儿
+            var fps = _ctx.Timeline.Fps > 0.1 ? _ctx.Timeline.Fps : 30;
+            var segLen = PreviewCache.SegLen(fps);
+            var total = PreviewCache.SegCount(Math.Min(_ctx.Timeline.Length, MaxFullSeconds), segLen);
+            var k = Math.Min(total, Math.Max(6, (int)Math.Ceiling((t + 2.0) / segLen)));
+            var r = await EnsureFront(k, false, CancellationToken.None);
+            if (my != _seq) return;
+            if (r.path == null) return;
+            if (r.path == full) { _fullPath = full; _fullReady = true; _frontEnd = 0; }
+            else { _frontEnd = r.span; }
+            await OpenAndPosition(r.path, t, keepPlaying);
         }
 
         /// <summary>时间线内容变了：作废旧代理，停一下再重建，避免连续拖动时反复渲染。</summary>
@@ -297,6 +442,9 @@ namespace Quiddre
             IsPlaying = false;
             _opened = false;
             _loadedFile = null;
+            _fullPath = null;
+            _fullReady = false;
+            _frontEnd = 0;
             try { _mp.Close(); } catch { }
             var my = _seq;
             _ = DebouncedRebuild(my);
@@ -312,9 +460,15 @@ namespace Quiddre
 
         async Task PrewarmThenShowFrame()
         {
-            var path = await EnsureFull(true, CancellationToken.None);
-            if (path == null) return;
-            await OpenAndPosition(path, Playhead, false);
+            // 只预热最前面几段：出首帧快，剩下的等真正播放或拖动时再补
+            var fps = _ctx.Timeline.Fps > 0.1 ? _ctx.Timeline.Fps : 30;
+            var segLen = PreviewCache.SegLen(fps);
+            var total = PreviewCache.SegCount(Math.Min(_ctx.Timeline.Length, MaxFullSeconds), segLen);
+            var want = Math.Max(6, (int)Math.Ceiling(36.0 / segLen));
+            var r = await EnsureFront(Math.Min(want, Math.Max(1, total)), true, CancellationToken.None);
+            if (r.path == null) return;
+            _frontEnd = r.span;
+            await OpenAndPosition(r.path, Playhead, false);
         }
 
         /// <summary>打开工程后后台预渲染 + 预加载，点播放时直接出画面。</summary>
@@ -326,3 +480,5 @@ namespace Quiddre
         static void TryDelete(string p) { try { if (File.Exists(p)) File.Delete(p); } catch { } }
     }
 }
+
+
