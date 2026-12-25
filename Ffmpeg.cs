@@ -219,7 +219,8 @@ namespace Quiddre
         }
 
         public static async Task<int> RunAsync(IEnumerable<string> args, string workingDir, double totalSeconds,
-            Action<string> onLog, Action<double> onProgress, CancellationToken ct, bool lowPriority = false)
+            Action<string> onLog, Action<double> onProgress, CancellationToken ct, bool lowPriority = false,
+            bool idle = false)
         {
             var psi = new ProcessStartInfo(Exe)
             {
@@ -237,7 +238,13 @@ namespace Quiddre
             p.Start();
             // 后台渲染降优先级：预览/导出还在跑的时候，播放线程和界面不能被它压住，
             // 这就是以前"播一会儿卡一下"的直接来源之一。
-            if (lowPriority) { try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { } }
+            // 边播边渲时用 Idle：播放线程优先，渲染只在空闲 CPU 上慢慢补，
+            // 这样播放期间不会因为后台这一段抢 CPU 而卡一下
+            if (lowPriority)
+            {
+                try { p.PriorityClass = idle ? ProcessPriorityClass.Idle : ProcessPriorityClass.BelowNormal; }
+                catch { }
+            }
             var log = new StringBuilder();
             using var reg = ct.Register(() => { try { if (!p.HasExited) p.Kill(); } catch { } });
 
