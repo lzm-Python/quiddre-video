@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.2.1**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.3.0**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.2.1-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.2.1-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.2.1-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.2.1-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.2.1-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 11 MB |
-| `QuiddreVideo-2.2.1-linux-x64.tar.gz` | Linux 完整版，解压运行 | 12 MB |
-| `QuiddreVideo-2.2.1-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 1.9 MB |
-| `QuiddreVideo-2.2.1-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 2.3 MB |
+| `QuiddreVideo-2.3.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.3.0-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.3.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.3.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.3.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.3.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.3.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.64 MB |
+| `QuiddreVideo-2.3.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.73 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -226,13 +226,23 @@ QuiddreVideo.exe --selftest
 ## 已知限制
 
 - 预览是"渲染成低清缓存再播放"，不是实时 GPU 合成：改一下参数要等缓存重建（62 秒的工程约 6 秒）
-- 不支持关键帧动画、蒙版、曲线变速、多时间线嵌套
+- 还没做多时间线嵌套（一个工程内再套一条时间线）
+- 抠像的容差与过渡打了关键帧之后，改走逐像素 RGB 色距近似，判定跟静态时的 chromakey 略有差异（同一组数值，绿边会稍紧一点）
 - 素材文件被移动或删除后不会自动找回：素材库会标红"文件缺失"，导出前会提示
 - 语音转字幕需要先下载 Whisper 模型（约 142MB），首次使用在 AI 工具里点下载
 - 只做了中文界面、中文默认字体（黑体）
 - 32 位包内置 32 位 ffmpeg，包体比 64 位大（约 34MB 对 19MB）：32 位 ffmpeg 本身就被 UPX 压不动
 
 ## 更新记录
+
+**2.3.0**
+- 改：切源那一下不再黑屏。播到前置段末尾之前约 3 秒，第二套播放器已经在后台把整条文件打开并对齐到同一时刻起播，等它真出画了再把画层换过去（两个画层交叉，只改透明度）。实测 90 秒工程在 32.8 秒切换，停顿时长 0 秒、0 跳帧，日志里记的是「换层到整条（无黑屏）」
+- 加：羽化也能打关键帧了。蒙版羽化边宽接进同一套关键帧，蒙版从小圆孔慢慢晕开这种效果可以直接做（实测羽化 0.02→0.20，绿区宽度从 374 收到 318 像素）
+- 加：抠像的容差与边缘过渡能打关键帧。打了点的片段改用逐像素色距表达式，容差随时间放大/收紧，绿幕可以「逐渐吃进去」（实测容差 0.9→0.05，画面从抠穿看底到完整保留，中间帧是半透明混色）
+- 改：前置段播完、整条还没渲好时不再误判成「全片结束」。以前会直接把播放头甩到时间线末尾，现在暂停在那一格、显示「后面的部分还在渲染」，渲好自动接着播
+- 改：后台补渲的进程优先级降到 Idle，播放期间几乎抢不到 CPU
+- 加：切源诊断日志 `%TEMP%\quiddre_switch.log`，预起播、换层、兜底硬切各记一行，出问题直接看它
+- 加：`QVIDEO_FRONT_SECS` 环境变量可以改前置秒数（默认 36），`QVIDEO_PLAY_SECS` 改自动播放测试的时长（默认 30），压测切源用
 
 **2.2.1**
 - 改：预览改成「先渲前 36 秒就开播、其余后台补」。以前点播放要等整条时间线渲完，几十秒的片子要等十几秒；现在先渲前 6 个 6 秒段（约 7 秒）就出画面，剩下的边播边补，补完自动接上整条。时间线不足 36 秒的工程干脆整条都在前置里，永远不会切源
