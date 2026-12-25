@@ -93,8 +93,9 @@ namespace Quiddre
 
         /// <summary>把所有缺少的段补齐。progress 给 0~1，返回是否全部成功。</summary>
         public static Task<bool> EnsureAll(ProjectContext ctx, int w, int h, double len,
-            Action<double> progress, CancellationToken ct, int parallel = 0)
-            => EnsureRange(ctx, w, h, len, 0, -1, progress, ct, parallel);
+            Action<double> progress, CancellationToken ct, int parallel = 0, int yieldMs = 0,
+            Func<bool> playing = null)
+            => EnsureRange(ctx, w, h, len, 0, -1, progress, ct, parallel, yieldMs, playing);
 
         /// <summary>
         /// 只补 [fromSeg, toSeg) 这些段（toSeg 小于 0 表示到末尾）。
@@ -102,7 +103,8 @@ namespace Quiddre
         /// 长工程第一次打开不用再干等整条渲完。
         /// </summary>
         public static async Task<bool> EnsureRange(ProjectContext ctx, int w, int h, double len,
-            int fromSeg, int toSeg, Action<double> progress, CancellationToken ct, int parallel = 0)
+            int fromSeg, int toSeg, Action<double> progress, CancellationToken ct, int parallel = 0,
+            int yieldMs = 0, Func<bool> playing = null)
         {
             var fps = ctx.Timeline.Fps > 0.1 ? ctx.Timeline.Fps : 30;
             var segLen = SegLen(fps);
@@ -145,6 +147,12 @@ namespace Quiddre
                     Action<string> onLog = line => { lock (tail) { if (tail.Length < 6000) tail.AppendLine(line); } };
                     var rc = await Ffmpeg.RunAsync(plan.Args, ctx.CacheDir, t1 - t0, onLog, null, ct, true, idle: true)
                         .ConfigureAwait(false);
+                    // 边播边渲时每段之间让一下：写入落盘与解码缓冲的突发被摊平，
+                    // 播放端就不会在某个固定位置卡一下
+                    if (yieldMs > 0 && (playing == null || playing()))
+                    {
+                        try { await Task.Delay(yieldMs, ct).ConfigureAwait(false); } catch { }
+                    }
                     if (rc == 0 && File.Exists(tmp) && new FileInfo(tmp).Length > 512)
                     {
                         TryDelete(path);
