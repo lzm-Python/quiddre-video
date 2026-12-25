@@ -628,6 +628,9 @@ const KEY_CH = [
   { k: 'masky', label: '蒙版 中心 Y', base: 'mask.y', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
   { k: 'maskw', label: '蒙版 宽', base: 'mask.w', min: 0.02, max: 1.5, step: 0.01, fmt: v => v.toFixed(2) },
   { k: 'maskh', label: '蒙版 高', base: 'mask.h', min: 0.02, max: 1.5, step: 0.01, fmt: v => v.toFixed(2) },
+  { k: 'maskfeather', label: '蒙版 羽化', base: 'mask.feather', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
+  { k: 'keysimilarity', label: '抠像 容差', base: 'keyColor.similarity', min: 0.05, max: 0.9, step: 0.01, fmt: v => v.toFixed(2) },
+  { k: 'keyblend', label: '抠像 过渡', base: 'keyColor.blend', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
   { k: 'volume', label: '音量', base: 'volume', min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) }
 ];
 
@@ -1111,11 +1114,17 @@ async function onExtraKey(e) {
   const ch = b.dataset.key;
   const keyEl = b.dataset.kv;
   const m = maskOf(c);
-  if (!m.enabled) { m.enabled = true; }
+  const kc = keyOf(c);
+  if (ch === 'maskx' || ch === 'masky' || ch === 'maskw' || ch === 'maskh' || ch === 'maskfeather') {
+    if (!m.enabled) m.enabled = true;
+  } else if (!kc.enabled) kc.enabled = true;
   const t = Math.max(0, Math.min(c.duration || 1, (S.t || 0) - (c.start || 0)));
   const v = {
     maskx: m.x, masky: m.y,
-    maskw: m.w, maskh: m.h
+    maskw: m.w, maskh: m.h,
+    maskfeather: m.feather ?? 0.04,
+    keysimilarity: kc.similarity ?? 0.3,
+    keyblend: kc.blend ?? 0.08
   }[ch];
   await setKeyVal(c, ch, t, v == null ? 0.5 : v);
   paintExtra();
@@ -1170,9 +1179,9 @@ function paintExtra() {
       ${rg('mask.y', '中心 Y', mk.y ?? 0.5, 0, 1, 0.01, '', 'masky')}
       ${rg('mask.w', '宽度', mk.w ?? 0.6, 0.05, 1.5, 0.01, '', 'maskw')}
       ${rg('mask.h', '高度', mk.h ?? 0.6, 0.05, 1.5, 0.01, '', 'maskh')}
-      ${rg('mask.feather', '羽化', mk.feather ?? 0.04, 0, 0.5, 0.01)}
+      ${rg('mask.feather', '羽化', mk.feather ?? 0.04, 0, 0.5, 0.01, '', 'maskfeather')}
       <label class="xck"><input type="checkbox" data-x="mask.invert" ${mk.invert ? 'checked' : ''}> 反转（挖洞）</label>
-      <div class="xhint">蒙版的中心与宽高都能打关键帧：把播放头挪到位、按下那行的「打点」，蒙版就会跟着走过去。羽化目前是整段固定的。</div>
+      <div class="xhint">中心、宽高、羽化都能打关键帧：把播放头挪到位、按下那行的「打点」，蒙版就跟着走过去。</div>
     </div>
 
     <div class="xsec">
@@ -1180,8 +1189,9 @@ function paintExtra() {
       <label class="xck"><input type="checkbox" data-x="keyColor.enabled" ${kc.enabled ? 'checked' : ''}> 启用抠像</label>
       <div class="row"><label>抠掉颜色</label>
         <input type="color" data-x="keyColor.color" value="${kc.color || '#00FF00'}"></div>
-      ${rg('keyColor.similarity', '容差', kc.similarity ?? 0.3, 0.05, 0.9, 0.01)}
-      ${rg('keyColor.blend', '边缘过渡', kc.blend ?? 0.08, 0, 0.5, 0.01)}
+      ${rg('keyColor.similarity', '容差', kc.similarity ?? 0.3, 0.05, 0.9, 0.01, '', 'keysimilarity')}
+      ${rg('keyColor.blend', '边缘过渡', kc.blend ?? 0.08, 0, 0.5, 0.01, '', 'keyblend')}
+      <div class="xhint">容差与过渡打了点之后，抠像改用逐像素色距计算，数值随时间走。</div>
     </div>
 
     <div class="xsec">
