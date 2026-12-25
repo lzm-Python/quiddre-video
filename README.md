@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.3.0**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.3.1**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.3.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.3.0-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.3.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.3.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.3.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.3.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.3.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.64 MB |
-| `QuiddreVideo-2.3.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.73 MB |
+| `QuiddreVideo-2.3.1-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.3.1-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.3.1-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.3.1-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.3.1-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.3.1-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.3.1-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.64 MB |
+| `QuiddreVideo-2.3.1-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.73 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -225,7 +225,7 @@ QuiddreVideo.exe --selftest
 
 ## 已知限制
 
-- 预览是"渲染成低清缓存再播放"，不是实时 GPU 合成：改一下参数要等缓存重建（62 秒的工程约 6 秒）
+- 长工程第一次打开、边播边补渲时，播放中会有一次 0.3~0.4 秒的停顿（位置不固定，通常落在播放头 20~25 秒之间）。点一下暂停等它补完（90 秒工程约 12 秒）再播就没有，缓存建好后重播全程零停顿
 - 还没做多时间线嵌套（一个工程内再套一条时间线）
 - 抠像的容差与过渡打了关键帧之后，改走逐像素 RGB 色距近似，判定跟静态时的 chromakey 略有差异（同一组数值，绿边会稍紧一点）
 - 素材文件被移动或删除后不会自动找回：素材库会标红"文件缺失"，导出前会提示
@@ -234,6 +234,12 @@ QuiddreVideo.exe --selftest
 - 32 位包内置 32 位 ffmpeg，包体比 64 位大（约 34MB 对 19MB）：32 位 ffmpeg 本身就被 UPX 压不动
 
 ## 更新记录
+
+**2.3.1**
+- 加：一暂停就把剩下的段全速补渲。以前暂停只是停画面，后台还按单线程慢慢补；现在暂停时先叫停慢速那一路，再按 CPU 核数并行接管（90 秒工程实测暂停 12 秒就补齐整条）。补完再点播放直接走整条文件，没有边播边渲，零停顿零切源
+- 加：短文件开播前整段读一遍塞进系统文件缓存（36 秒 720x1280 约 16.5MB，几十毫秒），播放器打开时不用再去磁盘等
+- 查：第一次打开时那次 0.3~0.4 秒停顿做了归因排除：去掉拼接的 `+faststart` 二次写盘（无改善）、把段渲染优先级在 Idle 与 BelowNormal 之间切换（无差别）、播放前预热文件缓存（无改善）。它不是拼接、不是优先级、也不是缓存，更像渲染进程与播放器在磁盘上的固有抢位，暂不继续追
+- 加：`QVIDEO_PAUSE_TEST` / `QVIDEO_PAUSE_SECS` 两个环境变量，配合 `--playtest` 可以复现「播几秒 → 暂停 N 秒补渲 → 再播」的场景
 
 **2.3.0**
 - 改：切源那一下不再黑屏。播到前置段末尾之前约 3 秒，第二套播放器已经在后台把整条文件打开并对齐到同一时刻起播，等它真出画了再把画层换过去（两个画层交叉，只改透明度）。实测 90 秒工程在 32.8 秒切换，停顿时长 0 秒、0 跳帧，日志里记的是「换层到整条（无黑屏）」
