@@ -318,48 +318,74 @@ namespace Quiddre
                 // 放在淡入淡出之前：淡入淡出在蒙版结果上再叠一层透明，两者互不覆盖。
                 var kc = clip.KeyColor;
                 var mk = clip.Mask;
-                bool needRgba = (kc != null && kc.Enabled) || (mk != null && mk.Enabled && mk.W > 0.005 && mk.H > 0.005);
+                var keys = clip.Keys;
+                // geq 的 T 是从这个片段输入流的起点算的（-ss 之后），不是片段时间：
+                // 渲染窗口从片段中间开始时得把差值补回去，速度不为 1 时还要把源时间折回片段时间。
+                var spdM = Math.Max(0.1, clip.Speed);
+                if (clip.HasSpeedCurve && SpeedCurveRenderer.TryGet(ctx, mat, clip, out _)) spdM = 1;
+                var tvS = Math.Abs(spdM - 1) < 0.01 ? "T" : $"(T/{N(spdM)})";
+                var offS = -(vc.vs - clip.Start);
+                bool maskOn = mk != null && mk.Enabled && mk.W > 0.005 && mk.H > 0.005;
+                // 抠像参数打了关键帧就不能再用 chromakey（它是固定选项），
+                // 换成 geq 逐像素算 RGB 色距：容差当阈值、混合度当过渡带宽，都能随时间走。
+                bool kcAnim = kc != null && kc.Enabled
+                              && ((keys?.KeySimilarity?.Count ?? 0) > 0 || (keys?.KeyBlend?.Count ?? 0) > 0);
+                bool needRgba = (kc != null && kc.Enabled) || maskOn;
                 if (needRgba) sb.Append(",format=rgba");
-                if (kc != null && kc.Enabled)
+                var alphaParts = new List<string>();
+                if (kc != null && kc.Enabled && !kcAnim)
                 {
                     var hex = (kc.Color ?? "#00FF00").Replace("#", "0x");
                     var sim = Math.Max(0.01, Math.Min(1, kc.Similarity));
                     var blendA = Math.Max(0, Math.Min(1, kc.Blend));
                     sb.Append($",chromakey=color={hex}:similarity={N(sim)}:blend={N(blendA)}");
                 }
-                if (mk != null && mk.Enabled && mk.W > 0.005 && mk.H > 0.005)
+                else if (kcAnim)
+                {
+                    var hex = (kc.Color ?? "#00FF00").Replace("#", "0x");
+                    int rgb = 0;
+                    try { rgb = Convert.ToInt32(hex.Substring(2), 16); } catch { rgb = 0x00FF00; }
+                    var kr = (rgb >> 16) & 0xFF; var kg = (rgb >> 8) & 0xFF; var kb = rgb & 0xFF;
+                    var sim = Math.Max(0.01, Math.Min(1, kc.Similarity));
+                    var blendA = Math.Max(0, Math.Min(1, kc.Blend));
+                    // 0~1 的相似度映射到 RGB 空间距离（三个通道满差约 441）
+                    var loS = KeyAnim.Expr(keys?.KeySimilarity, offS, 200.0, tvS) ?? N(sim * 200.0);
+                    var bdS = KeyAnim.Expr(keys?.KeyBlend, offS, 441.0, tvS) ?? N(Math.Max(1.0, blendA * 441.0));
+                    var dist = $"sqrt(pow(r(X,Y)-{kr},2)+pow(g(X,Y)-{kg},2)+pow(b(X,Y)-{kb},2))";
+                    alphaParts.Add($"clip(({dist}-({loS}))/(clip({bdS},1,441)),0,1)");
+                }
+                if (maskOn)
                 {
                     // 蒙版用 geq 只改 alpha，颜色通道原样带过去。
                     // 矩形是四条边各自算一个线性渐变再相乘，椭圆按归一化半径算距离，
                     // 羽化宽度按片段的实际像素宽折算，所以换分辨率羽化看着一样宽。
-                    // 中心点和宽高都可能是关键帧：有键就换成按 T 求值的表达式，
-                    // geq 的 T 就是这个片段输入流的时间，正好跟关键帧的时间轴对得上。
+                    // 中心点、宽高、羽化都可能是关键帧：有键就换成按 T 求值的表达式。
                     var mcx = Math.Max(0, Math.Min(1, mk.X)) * tw;
                     var mcy = Math.Max(0, Math.Min(1, mk.Y)) * th;
                     var mhw = Math.Max(1.0, Math.Max(0.01, Math.Min(1, mk.W)) * tw / 2.0);
                     var mhh = Math.Max(1.0, Math.Max(0.01, Math.Min(1, mk.H)) * th / 2.0);
                     var fe = Math.Max(1.0, Math.Max(0, Math.Min(0.5, mk.Feather)) * tw);
-                    var keys = clip.Keys;
-                    // geq 的 T 是从这个片段输入流的起点算的（-ss 之后），不是片段时间：
-                    // 渲染窗口从片段中间开始时得把差值补回去，速度不为 1 时还要把源时间折回片段时间，
-                    // 否则预览抽帧和分段渲染出来的蒙版会整段停在第一帧的位置。
-                    var spdM = Math.Max(0.1, clip.Speed);
-                    if (clip.HasSpeedCurve && SpeedCurveRenderer.TryGet(ctx, mat, clip, out _)) spdM = 1;
-                    var tvS = Math.Abs(spdM - 1) < 0.01 ? "T" : $"(T/{N(spdM)})";
-                    var offS = -(vc.vs - clip.Start);
+                    var feS = KeyAnim.Expr(keys?.MaskFeather, offS, tw, tvS);
+                    if (feS != null) feS = $"clip({feS},1,{N(tw)})";
                     var cxS = KeyAnim.Expr(keys?.MaskX, offS, tw, tvS) ?? N(mcx);
                     var cyS = KeyAnim.Expr(keys?.MaskY, offS, th, tvS) ?? N(mcy);
                     var hwS = KeyAnim.Expr(keys?.MaskW, offS, tw / 2.0, tvS) ?? N(mhw);
                     var hhS = KeyAnim.Expr(keys?.MaskH, offS, th / 2.0, tvS) ?? N(mhh);
                     var leftS = $"({cxS}-{hwS})"; var rightS = $"({cxS}+{hwS})";
                     var topS = $"({cyS}-{hhS})"; var bottomS = $"({cyS}+{hhS})";
+                    var feU = feS ?? N(fe);
                     string aExpr;
                     if (string.Equals((mk.Shape ?? "rect").Trim(), "ellipse", StringComparison.OrdinalIgnoreCase))
-                        aExpr = $"255*clip((1-(pow((X-{cxS})/{hwS},2)+pow((Y-{cyS})/{hhS},2)))*{hwS}/{N(fe)},0,1)";
+                        aExpr = $"clip((1-(pow((X-{cxS})/{hwS},2)+pow((Y-{cyS})/{hhS},2)))*{hwS}/({feU}),0,1)";
                     else
-                        aExpr = $"255*clip(min((X-{leftS})/{N(fe)},({rightS}-X)/{N(fe)}),0,1)*clip(min((Y-{topS})/{N(fe)},({bottomS}-Y)/{N(fe)}),0,1)";
-                    if (mk.Invert) aExpr = "255-(" + aExpr + ")";
-                    sb.Append($",geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{aExpr}'");
+                        aExpr = $"clip(min((X-{leftS})/({feU}),({rightS}-X)/({feU})),0,1)*clip(min((Y-{topS})/({feU}),({bottomS}-Y)/({feU})),0,1)";
+                    if (mk.Invert) aExpr = "(1-(" + aExpr + "))";
+                    alphaParts.Add(aExpr);
+                }
+                if (alphaParts.Count > 0)
+                {
+                    var a = alphaParts.Count == 1 ? alphaParts[0] : "(" + string.Join(")*(", alphaParts) + ")";
+                    sb.Append($",geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*{a}'");
                 }
 
                 if (fadeIn > 0.01)
