@@ -205,10 +205,19 @@ namespace Quiddre
         public List<Keyframe> Scale { get; set; }
         public List<Keyframe> Volume { get; set; }
         public List<Keyframe> Opacity { get; set; }
+        /// <summary>
+        /// 蒙版四个通道，值都是 0~1 的归一化坐标（中心点与宽高），
+        /// 跟 MaskSpec 上的静态参数同一套口径，只是能随时间动。
+        /// </summary>
+        public List<Keyframe> MaskX { get; set; }
+        public List<Keyframe> MaskY { get; set; }
+        public List<Keyframe> MaskW { get; set; }
+        public List<Keyframe> MaskH { get; set; }
 
         [JsonIgnore]
         public bool Any => (X?.Count ?? 0) + (Y?.Count ?? 0) + (Rotation?.Count ?? 0)
-                         + (Scale?.Count ?? 0) + (Volume?.Count ?? 0) + (Opacity?.Count ?? 0) > 0;
+                         + (Scale?.Count ?? 0) + (Volume?.Count ?? 0) + (Opacity?.Count ?? 0)
+                         + (MaskX?.Count ?? 0) + (MaskY?.Count ?? 0) + (MaskW?.Count ?? 0) + (MaskH?.Count ?? 0) > 0;
 
         public KeyTrack Copy() => new KeyTrack
         {
@@ -218,6 +227,10 @@ namespace Quiddre
             Scale = Scale == null ? null : Scale.Select(k => k.Dup()).ToList(),
             Volume = Volume == null ? null : Volume.Select(k => k.Dup()).ToList(),
             Opacity = Opacity == null ? null : Opacity.Select(k => k.Dup()).ToList(),
+            MaskX = MaskX == null ? null : MaskX.Select(k => k.Dup()).ToList(),
+            MaskY = MaskY == null ? null : MaskY.Select(k => k.Dup()).ToList(),
+            MaskW = MaskW == null ? null : MaskW.Select(k => k.Dup()).ToList(),
+            MaskH = MaskH == null ? null : MaskH.Select(k => k.Dup()).ToList(),
         };
     }
 
