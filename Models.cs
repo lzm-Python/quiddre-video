@@ -213,11 +213,17 @@ namespace Quiddre
         public List<Keyframe> MaskY { get; set; }
         public List<Keyframe> MaskW { get; set; }
         public List<Keyframe> MaskH { get; set; }
+        /// <summary>蒙版羽化边宽（0~1，按宽度折算成像素），可打点。</summary>
+        public List<Keyframe> MaskFeather { get; set; }
+        /// <summary>抠像容差与边缘过渡，0~1，可打点（关键帧模式走 RGB 色距近似）。</summary>
+        public List<Keyframe> KeySimilarity { get; set; }
+        public List<Keyframe> KeyBlend { get; set; }
 
         [JsonIgnore]
         public bool Any => (X?.Count ?? 0) + (Y?.Count ?? 0) + (Rotation?.Count ?? 0)
                          + (Scale?.Count ?? 0) + (Volume?.Count ?? 0) + (Opacity?.Count ?? 0)
-                         + (MaskX?.Count ?? 0) + (MaskY?.Count ?? 0) + (MaskW?.Count ?? 0) + (MaskH?.Count ?? 0) > 0;
+                         + (MaskX?.Count ?? 0) + (MaskY?.Count ?? 0) + (MaskW?.Count ?? 0) + (MaskH?.Count ?? 0)
+                         + (MaskFeather?.Count ?? 0) + (KeySimilarity?.Count ?? 0) + (KeyBlend?.Count ?? 0) > 0;
 
         public KeyTrack Copy() => new KeyTrack
         {
@@ -231,6 +237,9 @@ namespace Quiddre
             MaskY = MaskY == null ? null : MaskY.Select(k => k.Dup()).ToList(),
             MaskW = MaskW == null ? null : MaskW.Select(k => k.Dup()).ToList(),
             MaskH = MaskH == null ? null : MaskH.Select(k => k.Dup()).ToList(),
+            MaskFeather = MaskFeather == null ? null : MaskFeather.Select(k => k.Dup()).ToList(),
+            KeySimilarity = KeySimilarity == null ? null : KeySimilarity.Select(k => k.Dup()).ToList(),
+            KeyBlend = KeyBlend == null ? null : KeyBlend.Select(k => k.Dup()).ToList(),
         };
     }
 
