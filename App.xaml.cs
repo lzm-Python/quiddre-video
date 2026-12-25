@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -56,24 +57,27 @@ namespace Quiddre
                 Settings.Current.LastProject = args[2];
                 Settings.Save();
             }
+            // 自动播放测试：--playtest:<工程目录>，播放 15 秒后把卡顿情况写进 %TEMP%\quiddre_playtest.log
+            // 参数位置不固定（有的启动方式会把 exe 自己塞进 args[0]），所以整串里找一下；
+            // 也要放在双击关联之前，否则这串参数会被当成工程路径递交给已经开着的窗口
+            var ptArg = args.FirstOrDefault(a => a != null && a.StartsWith("--playtest", StringComparison.OrdinalIgnoreCase));
+            if (ptArg != null)
+            {
+                var proj = ptArg.Contains(":")
+                    ? ptArg.Substring(ptArg.IndexOf(':') + 1)
+                    : Settings.Current.LastProject;
+                proj = proj?.Trim().Trim('"').TrimEnd('\\');
+                var win = new MainWindow();
+                win.Show();
+                win.Dispatcher.BeginInvoke(new Action(() => win.RunPlayTest(proj)), DispatcherPriority.Background);
+                return;
+            }
             // 双击 .qvd 走这里：Explorer 把文件路径当第一个参数传进来
             var wanted = ApiServer.ProjectArg(args);
             if (wanted != null)
             {
                 Settings.Current.LastProject = wanted;
                 Settings.Save();
-            }
-            // 自动播放测试：--playtest:<工程目录>，播放 15 秒后把卡顿情况写进 %TEMP%\quiddre_playtest.log
-            if (args.Length > 1 && args[1].StartsWith("--playtest", StringComparison.OrdinalIgnoreCase))
-            {
-                var proj = args[1].Contains(":")
-                    ? args[1].Substring(args[1].IndexOf(':') + 1)
-                    : (args.Length > 2 ? args[2] : Settings.Current.LastProject);
-                proj = proj?.Trim().Trim('"').TrimEnd('\\');
-                var win = new MainWindow();
-                win.Show();
-                win.Dispatcher.BeginInvoke(new Action(() => win.RunPlayTest(proj)), DispatcherPriority.Background);
-                return;
             }
 
             // ── 单实例：同一时间只留一份在跑 ──
