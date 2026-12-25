@@ -4,20 +4,21 @@
 
 ## 下载
 
-最新版 **2.1.0**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.2.1**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.1.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 19.2 MB |
-| `QuiddreVideo-2.1.0-win-x64-setup.exe` | Windows 64 位安装版 | 19.3 MB |
-| `QuiddreVideo-2.1.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.8 MB |
-| `QuiddreVideo-2.1.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.1.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg | 20.2 MB |
-| `QuiddreVideo-2.1.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 28.4 MB |
-| `QuiddreVideo-2.1.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.57 MB |
-| `QuiddreVideo-2.1.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.73 MB |
+| `QuiddreVideo-2.2.1-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.2.1-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.2.1-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.2.1-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.2.1-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 11 MB |
+| `QuiddreVideo-2.2.1-linux-x64.tar.gz` | Linux 完整版，解压运行 | 12 MB |
+| `QuiddreVideo-2.2.1-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 1.9 MB |
+| `QuiddreVideo-2.2.1-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 2.3 MB |
 
-Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积大是因为里面塞的是真正的 32 位 ffmpeg，纯 32 位系统只能用这个。
+Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
+64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
 
 两种形态，同一套工程格式：
 
@@ -233,6 +234,26 @@ QuiddreVideo.exe --selftest
 
 ## 更新记录
 
+**2.2.1**
+- 改：预览改成「先渲前 36 秒就开播、其余后台补」。以前点播放要等整条时间线渲完，几十秒的片子要等十几秒；现在先渲前 6 个 6 秒段（约 7 秒）就出画面，剩下的边播边补，补完自动接上整条。时间线不足 36 秒的工程干脆整条都在前置里，永远不会切源
+- 改：短文件与整条之间的切换放在快播到边界之前静默完成，实测 90 秒工程首次打开 0 跳帧，唯一一次停顿 0.4 秒；第二次打开全走缓存，几乎零等待
+- 改：后台补渲固定单线程、进程低于正常优先级，不和播放抢 CPU 与磁盘
+- 加：蒙版能打关键帧了。蒙版中心 X、中心 Y、宽度、高度四条通道接到与位置/缩放同一套关键帧机制，缓动也共用（含贝塞尔）。物件在画面里移动时，蒙版可以跟着走
+- 修：蒙版表达式的时间基准。geq 里的 T 是从片段输入流起点算的，渲染窗口落在片段中间（预览抽帧、分段渲染都会）时，蒙版曾整段停在第一帧的位置；现在按「窗口偏移 + 速度折算」补正，抽帧与成片位移一致（实测 3 秒内从 0.30 线性移到 0.70，两帧中心 209 / 431 像素，与理论值 209.3 / 430.9 吻合）
+- 修：--playtest 的参数识别。参数位置不固定时原来认不出来，现在整串里找；也挪到双击关联之前，不会被当成工程路径递交给已开着的窗口
+- 说明：蒙版的羽化目前是整段固定值，不随关键帧变化
+
+**2.2.0**
+- 改：预览从「整条时间线一次渲染」改成「按 6 秒分段渲染 + 增量复用」。改一个片段只重渲覆盖它的那几段，其余段直接拿缓存，拼回去是毫秒级的 concat，播放端仍然只认一个 mp4
+- 修：预览播放一会儿卡住再往前跳好几秒。以前任何一点改动都会触发整片重渲，渲染期间 CPU 被打满、播放器追不上帧。现在段的并行数只取一半核心，渲染进程固定低于正常优先级（BelowNormal），不跟播放抢资源
+- 改：预览编码改成 1 秒一个关键帧（-g 30 -keyint_min 15 -sc_threshold 0 -tune fastdecode），拖播放头最多只回退 1 秒重新解码
+- 修：Invalidate 加 450 毫秒防抖，连着拖片段、连着改参数只在停手之后渲染一次
+- 加：绿幕抠像。片段级 chromakey，颜色、相似度、混合三个参数，桌面版属性面板与网页版都有
+- 加：蒙版。矩形/椭圆、位置、大小、羽化、反转，用 geq 只改 alpha 通道，颜色原样带过去
+- 加：曲线变速。曲线切成若干段、每段恒定速度，逐段 setpts + atempo 转码后拼成中间文件当素材用；中间文件按「素材 + 入点 + 曲线」哈希缓存，改别的东西不会重做
+- 改：包体积。64 位 Windows 包 24.3 MB → 18.8 MB，Linux 完整版 21 MB → 11 MB。ffmpeg 不再以裸 exe 进包，Windows 用 tools/ffmpeg.cab + 首启 expand.exe 解压，Linux 完整版只带 ffmpeg 自身的库（libav* / libsw*），不再把系统图形库一起打进去
+- 修：预览分段渲染的临时文件曾用 .part 结尾，ffmpeg 靠扩展名选封装格式会直接失败，改成 .part.mp4；失败时把 ffmpeg 的 stderr 落到 cache/preview/_seg.log
+- 修：曲线变速的 ffmpeg 调用补了日志（cache/speed/_speed.log），生成失败不再静默
 **2.1.0**
 - 加：关键帧。位置 X、位置 Y、缩放、旋转、音量五条通道都能打点，每点可选缓动曲线（线性/缓入/缓出/进出），预览与成片走同一套求值代码，看到什么就出什么
 - 加：关键帧落在 ffmpeg 原生机制上，不加浮层。位置走 `overlay` 表达式、旋转走 `rotate` 表达式、音量走 `volume` 逐帧求值、缩放走 `zoompan`，只是没打点的片段完全不付这份开销
@@ -336,3 +357,4 @@ cd QuiddreVideo-1.9.0-linux-x64
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。仅供学习与个人使用，作者不对商用后果负责。
+
