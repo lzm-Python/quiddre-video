@@ -332,18 +332,32 @@ namespace Quiddre
                     // 蒙版用 geq 只改 alpha，颜色通道原样带过去。
                     // 矩形是四条边各自算一个线性渐变再相乘，椭圆按归一化半径算距离，
                     // 羽化宽度按片段的实际像素宽折算，所以换分辨率羽化看着一样宽。
+                    // 中心点和宽高都可能是关键帧：有键就换成按 T 求值的表达式，
+                    // geq 的 T 就是这个片段输入流的时间，正好跟关键帧的时间轴对得上。
                     var mcx = Math.Max(0, Math.Min(1, mk.X)) * tw;
                     var mcy = Math.Max(0, Math.Min(1, mk.Y)) * th;
                     var mhw = Math.Max(1.0, Math.Max(0.01, Math.Min(1, mk.W)) * tw / 2.0);
                     var mhh = Math.Max(1.0, Math.Max(0.01, Math.Min(1, mk.H)) * th / 2.0);
                     var fe = Math.Max(1.0, Math.Max(0, Math.Min(0.5, mk.Feather)) * tw);
-                    var left = mcx - mhw; var right = mcx + mhw;
-                    var top = mcy - mhh; var bottom = mcy + mhh;
+                    var keys = clip.Keys;
+                    // geq 的 T 是从这个片段输入流的起点算的（-ss 之后），不是片段时间：
+                    // 渲染窗口从片段中间开始时得把差值补回去，速度不为 1 时还要把源时间折回片段时间，
+                    // 否则预览抽帧和分段渲染出来的蒙版会整段停在第一帧的位置。
+                    var spdM = Math.Max(0.1, clip.Speed);
+                    if (clip.HasSpeedCurve && SpeedCurveRenderer.TryGet(ctx, mat, clip, out _)) spdM = 1;
+                    var tvS = Math.Abs(spdM - 1) < 0.01 ? "T" : $"(T/{N(spdM)})";
+                    var offS = -(vc.vs - clip.Start);
+                    var cxS = KeyAnim.Expr(keys?.MaskX, offS, tw, tvS) ?? N(mcx);
+                    var cyS = KeyAnim.Expr(keys?.MaskY, offS, th, tvS) ?? N(mcy);
+                    var hwS = KeyAnim.Expr(keys?.MaskW, offS, tw / 2.0, tvS) ?? N(mhw);
+                    var hhS = KeyAnim.Expr(keys?.MaskH, offS, th / 2.0, tvS) ?? N(mhh);
+                    var leftS = $"({cxS}-{hwS})"; var rightS = $"({cxS}+{hwS})";
+                    var topS = $"({cyS}-{hhS})"; var bottomS = $"({cyS}+{hhS})";
                     string aExpr;
                     if (string.Equals((mk.Shape ?? "rect").Trim(), "ellipse", StringComparison.OrdinalIgnoreCase))
-                        aExpr = $"255*clip((1-(pow((X-{N(mcx)})/{N(mhw)},2)+pow((Y-{N(mcy)})/{N(mhh)},2)))*{N(mhw)}/{N(fe)},0,1)";
+                        aExpr = $"255*clip((1-(pow((X-{cxS})/{hwS},2)+pow((Y-{cyS})/{hhS},2)))*{hwS}/{N(fe)},0,1)";
                     else
-                        aExpr = $"255*clip(min((X-{N(left)})/{N(fe)},({N(right)}-X)/{N(fe)}),0,1)*clip(min((Y-{N(top)})/{N(fe)},({N(bottom)}-Y)/{N(fe)}),0,1)";
+                        aExpr = $"255*clip(min((X-{leftS})/{N(fe)},({rightS}-X)/{N(fe)}),0,1)*clip(min((Y-{topS})/{N(fe)},({bottomS}-Y)/{N(fe)}),0,1)";
                     if (mk.Invert) aExpr = "255-(" + aExpr + ")";
                     sb.Append($",geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{aExpr}'");
                 }
