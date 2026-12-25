@@ -1666,6 +1666,8 @@ namespace Quiddre
                 _preview.PlayheadChanged += t =>
                 {
                     double wall = sw.Elapsed.TotalSeconds;
+                    // 人为暂停期间播放头本来就不动，不算抖
+                    if (!_preview.IsPlaying) { lastT = t; lastWall = wall; return; }
                     if (lastT >= 0)
                     {
                         double dw = wall - lastWall;
@@ -1688,6 +1690,24 @@ namespace Quiddre
                 };
 
                 _preview.Play();
+                // 可选的「暂停补渲」实验：播 6 秒停 15 秒再播，
+                // 验证暂停期间后台把整条补齐、再播时没有边播边渲的抖动
+                if (Environment.GetEnvironmentVariable("QVIDEO_PAUSE_TEST") == "1")
+                {
+                    // 等真正播起来（前置渲好、播放头开始走）再暂停，模拟「看几秒就停手改参数」
+                    var t0 = DateTime.UtcNow;
+                    while (_preview.Playhead < 3 && (DateTime.UtcNow - t0).TotalSeconds < 20)
+                        await Task.Delay(200);
+                    _preview.Pause();
+                    var at = _preview.Playhead;
+                    lines.Add($"暂停于 {at:0.00}s，等 15 秒补渲");
+                    var secs = 15;
+                    try { secs = int.Parse(Environment.GetEnvironmentVariable("QVIDEO_PAUSE_SECS") ?? "15"); } catch { }
+                    lines.Add($"暂停 {secs} 秒补渲");
+                    await Task.Delay(secs * 1000);
+                    _preview.Play();
+                    lines.Add("已再播，看下面的停顿明细");
+                }
                 // 测试时长默认 30 秒；要看长工程的切源点可以用 QVIDEO_PLAY_SECS 拉长
                 var playSecs = 30.0;
                 try
