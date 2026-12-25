@@ -92,8 +92,17 @@ namespace Quiddre
         }
 
         /// <summary>把所有缺少的段补齐。progress 给 0~1，返回是否全部成功。</summary>
-        public static async Task<bool> EnsureAll(ProjectContext ctx, int w, int h, double len,
-            Action<double> progress, CancellationToken ct)
+        public static Task<bool> EnsureAll(ProjectContext ctx, int w, int h, double len,
+            Action<double> progress, CancellationToken ct, int parallel = 0)
+            => EnsureRange(ctx, w, h, len, 0, -1, progress, ct, parallel);
+
+        /// <summary>
+        /// 只补 [fromSeg, toSeg) 这些段（toSeg 小于 0 表示到末尾）。
+        /// 播放前先把最前面几段渲出来就能开播，后面的边播边补，
+        /// 长工程第一次打开不用再干等整条渲完。
+        /// </summary>
+        public static async Task<bool> EnsureRange(ProjectContext ctx, int w, int h, double len,
+            int fromSeg, int toSeg, Action<double> progress, CancellationToken ct, int parallel = 0)
         {
             var fps = ctx.Timeline.Fps > 0.1 ? ctx.Timeline.Fps : 30;
             var segLen = SegLen(fps);
@@ -101,8 +110,11 @@ namespace Quiddre
             var n = files.Count;
             Directory.CreateDirectory(SegDir(ctx));
 
+            if (toSeg < 0 || toSeg > n) toSeg = n;
+            fromSeg = Math.Max(0, Math.Min(n, fromSeg));
+
             var todo = new List<int>();
-            for (int i = 0; i < n; i++)
+            for (int i = fromSeg; i < toSeg; i++)
             {
                 var f = files[i];
                 if (!(File.Exists(f) && new FileInfo(f).Length > 512)) todo.Add(i);
@@ -113,7 +125,8 @@ namespace Quiddre
             var total = todo.Count;
             var ok = true;
             var fails = new System.Collections.Concurrent.ConcurrentBag<string>();
-            var gate = new SemaphoreSlim(Parallelism, Parallelism);
+            var workers = parallel > 0 ? Math.Max(1, Math.Min(parallel, Parallelism)) : Parallelism;
+            var gate = new SemaphoreSlim(workers, workers);
             var tasks = todo.Select(async i =>
             {
                 await gate.WaitAsync(ct).ConfigureAwait(false);
@@ -220,3 +233,4 @@ namespace Quiddre
         }
     }
 }
+
