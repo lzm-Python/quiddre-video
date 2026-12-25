@@ -963,6 +963,9 @@ namespace Quiddre
             PropPanel.Children.Add(SliderRow("高度", 0.05, 1.5, mk.H, v => mk.H = v, "0.00"));
             PropPanel.Children.Add(SliderRow("羽化", 0, 0.5, mk.Feather, v => mk.Feather = v, "0.00"));
             PropPanel.Children.Add(CheckRow("反转（挖洞）", mk.Invert, v => mk.Invert = v));
+            // 蒙版的中心与宽高都能打关键帧，播放头挪到哪就地钉一个点，蒙版就跟着走过去
+            PropPanel.Children.Add(MaskKeyRow(c));
+            PropPanel.Children.Add(Hint("「打点」把该值钉在当前播放头；羽化目前整段固定"));
 
             var kc = c.KeyColorOr();
             PropPanel.Children.Add(Header("抠像"));
@@ -1003,6 +1006,64 @@ namespace Quiddre
             PropPanel.Children.Add(SliderRow("中段", 0.25, 4, SpeedOf(c.SpeedCurve, d / 3), v => SetSpeedSeg(1, v), "0.00"));
             PropPanel.Children.Add(SliderRow("后段", 0.25, 4, SpeedOf(c.SpeedCurve, d * 2 / 3), v => SetSpeedSeg(2, v), "0.00"));
             PropPanel.Children.Add(Hint("三段均分。改完松手后台生成变速副本，几秒后预览生效"));
+        }
+
+        UIElement MaskKeyRow(Clip c)
+        {
+            var wrap = new WrapPanel { Margin = new Thickness(0, 2, 0, 6) };
+            var defs = new (string Label, string Ch, Func<Clip, double> Get)[]
+            {
+                ("X 打点", "maskx", x => x.MaskOr().X),
+                ("Y 打点", "masky", x => x.MaskOr().Y),
+                ("宽 打点", "maskw", x => x.MaskOr().W),
+                ("高 打点", "maskh", x => x.MaskOr().H),
+            };
+            foreach (var d in defs)
+            {
+                var cap = d;
+                var b = new Button
+                {
+                    Content = cap.Label,
+                    Style = (Style)FindResource("MiniBtn"),
+                    Margin = new Thickness(0, 0, 6, 0)
+                };
+                b.Click += (s, e) =>
+                {
+                    var clip = _selected; if (clip == null) return;
+                    PushUndo();
+                    var at = Math.Max(0, Math.Min(clip.Duration, (_preview == null ? 0 : _preview.Playhead) - clip.Start));
+                    AddMaskKey(clip, cap.Ch, at, cap.Get(clip));
+                    MarkDirty();
+                };
+                wrap.Children.Add(b);
+            }
+            return wrap;
+        }
+
+        /// <summary>
+        /// 在片段的蒙版通道上钉一个关键帧。第一次打点时顺手把 0 秒按原静态值钉住，
+        /// 否则整段会被这一个点带跑，看起来像参数突然失效。
+        /// </summary>
+        static void AddMaskKey(Clip clip, string ch, double at, double v)
+        {
+            var kt = clip.KeysOr();
+            var list = ch == "maskx" ? kt.MaskX : ch == "masky" ? kt.MaskY : ch == "maskw" ? kt.MaskW : kt.MaskH;
+            var arr = (list ?? new List<Keyframe>()).Select(k => k.Dup()).ToList();
+            if (arr.Count == 0)
+            {
+                var mk = clip.MaskOr();
+                var baseV = ch == "maskx" ? mk.X : ch == "masky" ? mk.Y : ch == "maskw" ? mk.W : mk.H;
+                arr.Add(new Keyframe { T = 0, V = baseV, Ease = "linear" });
+            }
+            var hit = arr.FirstOrDefault(k => Math.Abs(k.T - at) < 0.03);
+            if (hit != null) hit.V = v;
+            else arr.Add(new Keyframe { T = Math.Round(at, 3), V = v, Ease = "linear" });
+            arr = arr.OrderBy(k => k.T).ToList();
+            if (ch == "maskx") kt.MaskX = arr;
+            else if (ch == "masky") kt.MaskY = arr;
+            else if (ch == "maskw") kt.MaskW = arr;
+            else kt.MaskH = arr;
+            if (!clip.MaskOr().Enabled) clip.MaskOr().Enabled = true;
         }
 
         // 勾选行统一走下面带 DarkCheck 样式的 CheckRow（2.2.0 起）
