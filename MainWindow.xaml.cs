@@ -965,7 +965,7 @@ namespace Quiddre
             PropPanel.Children.Add(CheckRow("反转（挖洞）", mk.Invert, v => mk.Invert = v));
             // 蒙版的中心与宽高都能打关键帧，播放头挪到哪就地钉一个点，蒙版就跟着走过去
             PropPanel.Children.Add(MaskKeyRow(c));
-            PropPanel.Children.Add(Hint("「打点」把该值钉在当前播放头；羽化目前整段固定"));
+            PropPanel.Children.Add(Hint("「打点」把该值钉在当前播放头，X/Y/宽/高/羽化都能打"));
 
             var kc = c.KeyColorOr();
             PropPanel.Children.Add(Header("抠像"));
@@ -985,6 +985,9 @@ namespace Quiddre
             PropPanel.Children.Add(keyBox);
             PropPanel.Children.Add(SliderRow("容差", 0.05, 0.9, kc.Similarity, v => kc.Similarity = v, "0.00"));
             PropPanel.Children.Add(SliderRow("边缘过渡", 0, 0.5, kc.Blend, v => kc.Blend = v, "0.00"));
+            // 容差与边缘过渡也能打点：打了点就走 geq 逐像素色距，抠像范围随时间收缩/放宽
+            PropPanel.Children.Add(KeyColorKeyRow(c));
+            PropPanel.Children.Add(Hint("「打点」后抠像改用逐像素色距计算，数值随时间走"));
 
             var d = Math.Max(0.1, c.Duration);
             PropPanel.Children.Add(Header("变速曲线"));
@@ -1017,6 +1020,7 @@ namespace Quiddre
                 ("Y 打点", "masky", x => x.MaskOr().Y),
                 ("宽 打点", "maskw", x => x.MaskOr().W),
                 ("高 打点", "maskh", x => x.MaskOr().H),
+                ("羽化 打点", "maskfeather", x => x.MaskOr().Feather),
             };
             foreach (var d in defs)
             {
@@ -1044,15 +1048,59 @@ namespace Quiddre
         /// 在片段的蒙版通道上钉一个关键帧。第一次打点时顺手把 0 秒按原静态值钉住，
         /// 否则整段会被这一个点带跑，看起来像参数突然失效。
         /// </summary>
+        UIElement KeyColorKeyRow(Clip c)
+        {
+            var wrap = new WrapPanel { Margin = new Thickness(0, 2, 0, 6) };
+            var defs = new (string Label, string Ch, Func<Clip, double> Get)[]
+            {
+                ("容差 打点", "keysimilarity", x => x.KeyColorOr().Similarity),
+                ("过渡 打点", "keyblend", x => x.KeyColorOr().Blend),
+            };
+            foreach (var d in defs)
+            {
+                var cap = d;
+                var b = new Button
+                {
+                    Content = cap.Label,
+                    Style = (Style)FindResource("MiniBtn"),
+                    Margin = new Thickness(0, 0, 6, 0)
+                };
+                b.Click += (s, e) =>
+                {
+                    var clip = _selected; if (clip == null) return;
+                    PushUndo();
+                    var at = Math.Max(0, Math.Min(clip.Duration, (_preview == null ? 0 : _preview.Playhead) - clip.Start));
+                    AddMaskKey(clip, cap.Ch, at, cap.Get(clip));
+                    MarkDirty();
+                };
+                wrap.Children.Add(b);
+            }
+            return wrap;
+        }
+
         static void AddMaskKey(Clip clip, string ch, double at, double v)
         {
             var kt = clip.KeysOr();
-            var list = ch == "maskx" ? kt.MaskX : ch == "masky" ? kt.MaskY : ch == "maskw" ? kt.MaskW : kt.MaskH;
+            var list = ch == "maskx" ? kt.MaskX
+                     : ch == "masky" ? kt.MaskY
+                     : ch == "maskw" ? kt.MaskW
+                     : ch == "maskh" ? kt.MaskH
+                     : ch == "maskfeather" ? kt.MaskFeather
+                     : ch == "keysimilarity" ? kt.KeySimilarity
+                     : kt.KeyBlend;
             var arr = (list ?? new List<Keyframe>()).Select(k => k.Dup()).ToList();
             if (arr.Count == 0)
             {
+                // 第一次打点：0 秒按原来的静态值钉住，整段行为不变，只多一个可动的点
                 var mk = clip.MaskOr();
-                var baseV = ch == "maskx" ? mk.X : ch == "masky" ? mk.Y : ch == "maskw" ? mk.W : mk.H;
+                var kc = clip.KeyColorOr();
+                var baseV = ch == "maskx" ? mk.X
+                          : ch == "masky" ? mk.Y
+                          : ch == "maskw" ? mk.W
+                          : ch == "maskh" ? mk.H
+                          : ch == "maskfeather" ? mk.Feather
+                          : ch == "keysimilarity" ? kc.Similarity
+                          : kc.Blend;
                 arr.Add(new Keyframe { T = 0, V = baseV, Ease = "linear" });
             }
             var hit = arr.FirstOrDefault(k => Math.Abs(k.T - at) < 0.03);
@@ -1062,8 +1110,15 @@ namespace Quiddre
             if (ch == "maskx") kt.MaskX = arr;
             else if (ch == "masky") kt.MaskY = arr;
             else if (ch == "maskw") kt.MaskW = arr;
-            else kt.MaskH = arr;
-            if (!clip.MaskOr().Enabled) clip.MaskOr().Enabled = true;
+            else if (ch == "maskh") kt.MaskH = arr;
+            else if (ch == "maskfeather") kt.MaskFeather = arr;
+            else if (ch == "keysimilarity") kt.KeySimilarity = arr;
+            else kt.KeyBlend = arr;
+            if (ch == "maskx" || ch == "masky" || ch == "maskw" || ch == "maskh" || ch == "maskfeather")
+            {
+                if (!clip.MaskOr().Enabled) clip.MaskOr().Enabled = true;
+            }
+            else if (!clip.KeyColorOr().Enabled) clip.KeyColorOr().Enabled = true;
         }
 
         // 勾选行统一走下面带 DarkCheck 样式的 CheckRow（2.2.0 起）
@@ -1633,7 +1688,15 @@ namespace Quiddre
                 };
 
                 _preview.Play();
-                var tmr = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+                // 测试时长默认 30 秒；要看长工程的切源点可以用 QVIDEO_PLAY_SECS 拉长
+                var playSecs = 30.0;
+                try
+                {
+                    var ps = Environment.GetEnvironmentVariable("QVIDEO_PLAY_SECS");
+                    if (ps != null && double.TryParse(ps, out var pv) && pv > 0) playSecs = pv;
+                }
+                catch { }
+                var tmr = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(playSecs) };
                 tmr.Tick += (s, e) =>
                 {
                     tmr.Stop();
