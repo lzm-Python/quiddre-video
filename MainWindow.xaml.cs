@@ -50,6 +50,7 @@ namespace Quiddre
 
             Timeline.SeekRequested += t => { if (_preview != null) _preview.Seek(t); };
             Timeline.SelectionChanged += c => { _selected = c; BuildProps(c); };
+        Timeline.SeqOpenRequested += c => EnterSeq(c.SeqId);
             Timeline.Changed += () => MarkDirty(false);
             Timeline.MediaDropped += (item, t) => AddClip(item, t);
             Timeline.Status += s => Status(s);
@@ -169,6 +170,7 @@ namespace Quiddre
                 ? $"项目已载入：{ctx.Root}　⚠ {lost} 个素材文件已丢失"
                 : "项目已载入：" + ctx.Root);
             BtnPlay.Content = "播放";
+            RefreshCrumb();
         }
 
         void RefreshMediaCount()
@@ -1355,6 +1357,163 @@ namespace Quiddre
             Grid.SetColumn(lbl, 0); Grid.SetColumn(slider, 1); Grid.SetColumn(val, 2);
             grid.Children.Add(lbl); grid.Children.Add(slider); grid.Children.Add(val);
             return grid;
+        }
+
+        // ---------- 复合片段（子时间线） ----------
+        static string SeqName(ProjectContext ctx, string id)
+        {
+            if (id == ProjectContext.MainTimelineId) return "主时间线";
+            if (ctx.SeqNames != null && ctx.SeqNames.TryGetValue(id, out var n) && !string.IsNullOrWhiteSpace(n)) return n;
+            return "复合片段";
+        }
+
+        void RefreshCrumb()
+        {
+            if (_ctx == null) { BtnCrumb.Visibility = Visibility.Collapsed; return; }
+            var stack = _ctx.SeqStack ?? new List<string>();
+            if (stack.Count == 0 && _ctx.CurrentTimelineId == ProjectContext.MainTimelineId)
+            {
+                BtnCrumb.Visibility = Visibility.Collapsed;
+                BtnCrumb.Content = "";
+                return;
+            }
+            var parts = new List<string> { "主时间线" };
+            foreach (var id in stack) if (id != ProjectContext.MainTimelineId) parts.Add(SeqName(_ctx, id));
+            if (_ctx.CurrentTimelineId != ProjectContext.MainTimelineId) parts.Add(SeqName(_ctx, _ctx.CurrentTimelineId));
+            BtnCrumb.Content = "◀ " + string.Join(" / ", parts);
+            BtnCrumb.Visibility = Visibility.Visible;
+        }
+
+        void OnSeqMenu(object sender, RoutedEventArgs e)
+        {
+            var cm = new ContextMenu();
+            MenuItem Item(string title, Action act, bool enabled = true)
+            {
+                var mi = new MenuItem { Header = title, IsEnabled = enabled };
+                mi.Click += (s, a) => act();
+                return mi;
+            }
+            var canPack = _selected != null && _selected.Kind != ClipKind.Text;
+            var canEnter = _selected != null && _selected.Kind == ClipKind.Sequence && !string.IsNullOrWhiteSpace(_selected.SeqId);
+            var canBack = (_ctx?.SeqStack?.Count ?? 0) > 0;
+            cm.Items.Add(Item("把选中片段打包成复合片段", PackSelectedClip, canPack));
+            cm.Items.Add(Item("进入这个复合片段", () => EnterSeq(_selected?.SeqId), canEnter));
+            cm.Items.Add(Item("拆开这个复合片段（片段铺回本轨）", UnpackSelected, canEnter));
+            cm.Items.Add(new Separator());
+            cm.Items.Add(Item("返回上一级", () => BackTimeline(true), canBack));
+            cm.Items.Add(Item("把整条时间线渲成中间文件", () => PrewarmSeqs()));
+            cm.PlacementTarget = BtnSeq;
+            cm.IsOpen = true;
+        }
+
+        /// <summary>选中片段 + 挂在它下面的文字/贴图一起打包，字幕才不会留在外面。</summary>
+        void PackSelectedClip()
+        {
+            if (_selected == null) { MessageBox.Show(this, "请先在时间线上选中一个片段。"); return; }
+            if (_selected.Kind == ClipKind.Text) { MessageBox.Show(this, "文字片段不能单独打包，选它下面那条视频。"); return; }
+            if (_ctx.SeqStack.Count >= SeqRenderer.MaxDepth)
+            {
+                MessageBox.Show(this, $"已经在第 {_ctx.SeqStack.Count} 层里了，最多套 {SeqRenderer.MaxDepth} 层。");
+                return;
+            }
+            var ids = new List<string> { _selected.Id };
+            var queue = new List<Clip> { _selected };
+            while (queue.Count > 0)
+            {
+                var parent = queue[0];
+                queue.RemoveAt(0);
+                foreach (var t in _ctx.Timeline.Tracks)
+                    foreach (var c in t.Clips)
+                        if (c.ParentId == parent.Id && !ids.Contains(c.Id)) { ids.Add(c.Id); queue.Add(c); }
+            }
+            var seqClip = SeqRenderer.Pack(_ctx, ids, null);
+            if (seqClip == null) { Status("打包失败：没选到片段"); return; }
+            AfterTimelineChanged(seqClip.Id);
+            PrewarmSeqs($"复合片段「{seqClip.Name}」");
+        }
+
+        void UnpackSelected()
+        {
+            if (_selected == null) return;
+            var n = SeqRenderer.Unpack(_ctx, _selected.Id);
+            if (n == 0) { Status("拆不开：这不是复合片段，或者它里面的数据不见了"); return; }
+            AfterTimelineChanged();
+            Status($"已拆开，铺回 {n} 个片段");
+        }
+
+        /// <summary>时间线被换成另一条（打包 / 进入 / 返回）后，界面统一刷新一遍。</summary>
+        void AfterTimelineChanged(string selectId = null)
+        {
+            _selected = null;
+            Timeline.Doc = _ctx.Timeline;
+            Timeline.Ctx = _ctx;
+            Timeline.Selected = null;
+            Timeline.Playhead = Math.Min(Timeline.Playhead, Math.Max(0, _ctx.Timeline.Length));
+            Timeline.ZoomFit();
+            Timeline.InvalidateVisual();
+            MediaList.ItemsSource = null;
+            MediaList.ItemsSource = _ctx.Materials;
+            RefreshMediaCount();
+            if (selectId != null)
+            {
+                var found = _ctx.Timeline.Tracks.SelectMany(t => t.Clips).FirstOrDefault(c => c.Id == selectId);
+                if (found != null) { Timeline.Selected = found; _selected = found; }
+            }
+            BuildProps(_selected);
+            UpdateTimelineInfo();
+            RefreshCrumb();
+            try { _preview?.Invalidate(); } catch { }
+        }
+
+        void EnterSeq(string seqId)
+        {
+            if (_ctx == null || string.IsNullOrWhiteSpace(seqId)) return;
+            if (_ctx.CurrentTimelineId == seqId) { Status("已经在这条复合片段里了"); return; }
+            if (_ctx.SeqStack.Count >= SeqRenderer.MaxDepth)
+            {
+                MessageBox.Show(this, $"最多套 {SeqRenderer.MaxDepth} 层复合片段，再深就没法看了。");
+                return;
+            }
+            var doc = _ctx.EnterSeq(seqId);
+            if (doc == null) { Status("这个复合片段的数据不见了"); return; }
+            _preview?.Pause();
+            AfterTimelineChanged();
+            Status("进入：" + SeqName(_ctx, seqId) + "（双击别的复合片段可以再往里走，点左上角面包屑回来）");
+        }
+
+        void BackTimeline(bool announce)
+        {
+            if (_ctx == null || _ctx.SeqStack.Count == 0) return;
+            _preview?.Pause();
+            var left = _ctx.CurrentTimelineId;
+            var doc = _ctx.LeaveSeq();
+            if (doc == null) { Status("返回失败"); return; }
+            AfterTimelineChanged();
+            PrewarmSeqs($"「{SeqName(_ctx, left)}」改完了");
+            if (announce) Status("已返回：" + SeqName(_ctx, _ctx.CurrentTimelineId) + "，子时间线的中间文件正在按新内容重渲");
+        }
+
+        void OnSeqBack(object sender, RoutedEventArgs e) => BackTimeline(true);
+
+        /// <summary>把当前时间线里所有复合片段的中间 mp4 渲出来（抽帧、导出、播放都要它）。</summary>
+        void PrewarmSeqs(string why = null)
+        {
+            var seqs = _ctx?.Timeline?.Tracks?.SelectMany(t => t.Clips)
+                .Where(c => c.Kind == ClipKind.Sequence && !string.IsNullOrWhiteSpace(c.SeqId)).ToList();
+            if (seqs == null || seqs.Count == 0) return;
+            Status((why == null ? "" : why + "，") + "正在渲复合片段…");
+            var ok = Task.Run(() =>
+            {
+                try { SeqRenderer.EnsureAll(_ctx, null, CancellationToken.None).GetAwaiter().GetResult(); return true; }
+                catch { return false; }
+            }).ContinueWith(t =>
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    Status(t.Result ? "复合片段已就绪" : "复合片段渲染失败，看看导出日志");
+                    try { _preview?.Invalidate(); } catch { }
+                });
+            });
         }
 
         // ---------- AI ----------
