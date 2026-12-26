@@ -164,6 +164,8 @@ namespace Quiddre
             BuildProps(null);
             UpdateTimelineInfo();
             var lost = ctx.Materials.Count(m => m.Missing);
+            // 打开工程后要立刻按时间线长度重算这行提示，否则它会一直压在预览画面上
+            PreviewHint.Visibility = ctx.Timeline.Length > 0.1 && lost == 0 ? Visibility.Collapsed : Visibility.Visible;
             if (lost > 0)
                 PreviewHint.Text = $"{lost} 个素材文件已经不在了，预览和导出都会是黑的。\n右键素材库 →「按文件夹批量重新定位」把它们找回来。";
             Status(lost > 0
