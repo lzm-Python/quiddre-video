@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.3.1**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.4.0**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.3.1-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.3.1-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.3.1-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.3.1-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.3.1-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.3.1-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.3.1-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.64 MB |
-| `QuiddreVideo-2.3.1-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.73 MB |
+| `QuiddreVideo-2.4.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.4.0-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.4.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.4.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.4.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.4.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.4.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
+| `QuiddreVideo-2.4.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -52,6 +52,7 @@ Quiddre Video 复刻的是**工程结构与交互逻辑**，渲染不是自研 G
 - 多轨时间线：拖动移动、拖边缘裁剪、吸附（0.1s / 片段边缘 / 播放头）、滚轮平移、Ctrl+滚轮缩放
 - 素材拖放或双击上轨，自动避让重叠
 - 分割（`Ctrl+S`）、删除（`Delete`）、撤销（`Ctrl+Z`）
+- 复合片段（2.4.0）：选中的片段直接打包成一条子时间线，主时间线里它变成一个片段；顶栏「复合片段」里进去改、面包屑点回来，也能拆开铺回原轨。最多套三层，改完自动按内容换新中间文件
 - 方向键 ±1 秒定位，`Shift` 精细 ±0.1 秒，空格播放/暂停
 
 **画面**
@@ -106,6 +107,7 @@ QuiddreVideo/
 ├─ ProjectStore.cs               .qvid 项目读写、素材导入、设置
 ├─ Ffmpeg.cs                     ffmpeg 调用、探测（解析 -i 文本）、静音/镜头检测
 ├─ GraphBuilder.cs               时间线 → FFmpeg filter graph（预览与导出共用）
+├─ SeqRenderer.cs                复合片段：子时间线渲成中间 mp4、内容哈希缓存、拆包
 ├─ PreviewController.cs          整条代理渲染 + MediaPlayer 播放 + 缓存
 ├─ TimelineView.cs               自绘多轨时间线
 ├─ AiTools.cs                    Whisper 转写、SAPI 配音、模型下载
@@ -226,7 +228,7 @@ QuiddreVideo.exe --selftest
 ## 已知限制
 
 - 长工程第一次打开、边播边补渲时，播放中会有一次 0.3~0.4 秒的停顿（位置不固定，通常落在播放头 20~25 秒之间）。点一下暂停等它补完（90 秒工程约 12 秒）再播就没有，缓存建好后重播全程零停顿
-- 还没做多时间线嵌套（一个工程内再套一条时间线）
+- 复合片段是整段渲成中间文件、再被上层当素材用的：每改一次子时间线（或改到它下面那层），这一条就要整段重渲，耗时跟它自己的长度成正比；层数上限三层
 - 抠像的容差与过渡打了关键帧之后，改走逐像素 RGB 色距近似，判定跟静态时的 chromakey 略有差异（同一组数值，绿边会稍紧一点）
 - 素材文件被移动或删除后不会自动找回：素材库会标红"文件缺失"，导出前会提示
 - 语音转字幕需要先下载 Whisper 模型（约 142MB），首次使用在 AI 工具里点下载
@@ -234,6 +236,16 @@ QuiddreVideo.exe --selftest
 - 32 位包内置 32 位 ffmpeg，包体比 64 位大（约 34MB 对 19MB）：32 位 ffmpeg 本身就被 UPX 压不动
 
 ## 更新记录
+
+**2.4.0**
+- 加：复合片段。选中的片段（连挂在它下面的字幕、贴图）一键打包成一条新的子时间线，主时间线原来的位置留下一个紫色片段引用它；双击这个片段进去改，顶栏面包屑点一下就回来。最多套三层，第四层会被挡下并提示
+- 加：拆开复合片段。选中紫色片段点「拆开这个复合片段」，子时间线里的片段按原时间铺回本轨，复合片段本身删掉；铺回来的是深拷贝，拆完之后两边各改各的
+- 加：`/api/seq/pack`、`/api/seq/open`、`/api/seq/back`、`/api/seq/render`、`/api/seq/unpack` 五个接口，网页版命令面板搜「复合」也能用；状态快照里多了 `currentTimelineId`、`nested`、`depth`、`breadcrumb`、`seqNames`
+- 改：子时间线整体渲成中间 mp4 再当普通素材用，滤镜图不用做多级。缓存文件名带内容哈希（自己的 JSON + 下一层哈希），改一个字就是新文件，旧的自然失效；改下层会让上层跟着重渲
+- 修：子时间线的产物强制补一条静音音轨。以前子时间线里素材本来没声音时产物就没有音频流，上层嵌套时滤镜图无条件引用 `[0:a]`，会直接报 `matches no streams` 导致整层渲成黑帧
+- 修：抽帧时的空引用。复合片段的尺寸分支漏取虚拟素材，主时间线一旦有复合片段，抽帧就 500
+- 修：子时间线编辑会把内容倒进主时间线文件。保存原来不分主/子，在子时间线里改完再打开工程，主时间线被覆盖；现在主时间线固定 `timeline-01`，子时间线各存自己的文件
+- 说明：复合片段在主时间线可以当普通片段继续调位置、缩放、加效果；子画布不超过 1920×1080，尺寸跟着打包时的时间线走
 
 **2.3.1**
 - 加：一暂停就把剩下的段全速补渲。以前暂停只是停画面，后台还按单线程慢慢补；现在暂停时先叫停慢速那一路，再按 CPU 核数并行接管（90 秒工程实测暂停 12 秒就补齐整条）。补完再点播放直接走整条文件，没有边播边渲，零停顿零切源
