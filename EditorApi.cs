@@ -1090,7 +1090,13 @@ namespace Quiddre
             int h = (int)Math.Round(w * (double)ctx.Timeline.Height / Math.Max(1, ctx.Timeline.Width) / 2) * 2;
             var dir = Path.Combine(ctx.CacheDir, "frames");
             Directory.CreateDirectory(dir);
-            var outPath = Path.Combine(dir, "f_" + Math.Round(t * 100).ToString("0") + "_" + w + ".png");
+            // 帧缓存必须带时间线内容指纹：以前只按时间和宽度命名，
+            // 改完片段再抽同一时刻，回来的还是改动前那张图，界面看着像没生效。
+            var fp = "";
+            try { fp = CachePipeline.Fingerprint(ctx, h); } catch { }
+            if (fp.Length > 10) fp = fp.Substring(0, 10);
+            var outPath = Path.Combine(dir, "f_" + Math.Round(t * 100).ToString("0") + "_" + w
+                                        + "_" + fp + ".png");
             try
             {
                 try { if (File.Exists(outPath) && new FileInfo(outPath).Length < 200) File.Delete(outPath); } catch { }
@@ -1107,6 +1113,7 @@ namespace Quiddre
                 }
                 if (File.Exists(outPath))
                 {
+                    TrimFrames(dir);
                     ApiServer.WriteRaw(client, 200, "image/png", File.ReadAllBytes(outPath));
                     return;
                 }
@@ -1120,6 +1127,21 @@ namespace Quiddre
         }
 
         // ───────────── 定格 / 多比例 / 批量 / 清理口播 / 工程文本 ─────────────
+
+        /// <summary>抽帧缓存每改一次片段就多出一批文件，只留最近的，不然缓存目录会一路涨。</summary>
+        static void TrimFrames(string dir, int keep = 240)
+        {
+            try
+            {
+                var files = new DirectoryInfo(dir).GetFiles("*.png");
+                if (files.Length <= keep) return;
+                foreach (var f in files.OrderBy(x => x.LastWriteTime).Take(files.Length - keep))
+                {
+                    try { f.Delete(); } catch { }
+                }
+            }
+            catch { }
+        }
 
         static string San(string s)
         {
