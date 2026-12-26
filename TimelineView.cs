@@ -63,6 +63,7 @@ namespace Quiddre
         double dragClipStart;
         double dragClipIn;
         double dragClipDur;
+        double dragClipSpeed;   // 拖动起点时的原始速度，复合片段往左拖按它折算
         Track dragTrack;
 
         public TimelineView()
@@ -312,7 +313,7 @@ namespace Quiddre
                     SeqOpenRequested?.Invoke(clip);
                     return;
                 }
-                dragClipStart = clip.Start; dragClipIn = clip.In; dragClipDur = clip.Duration;
+                dragClipStart = clip.Start; dragClipIn = clip.In; dragClipDur = clip.Duration; dragClipSpeed = clip.Speed;
                 dragOriginTime = time; dragMode = mode; dragging = true; dragTrack = track;
                 CaptureMouse();
             }
@@ -346,14 +347,23 @@ namespace Quiddre
                     // 拖左边缘：向左拉长、向右缩短都要支持。
                     // 两个硬约束——Start 不能小于 0，In 不能小于 0（否则会拉到素材开头之前）。
                     var newStart = SnapValue(Math.Max(0, t), Selected);
-                    var delta = newStart - dragClipStart;
-                    var sp = Math.Max(0.1, Selected.Speed);
-                    var maxLeft = Math.Min(dragClipIn / sp, dragClipStart); // 可为正数
-                    if (delta < -maxLeft) delta = -maxLeft;
-                    if (dragClipDur - delta < 0.1) delta = dragClipDur - 0.1;
-                    Selected.Start = Math.Max(0, dragClipStart + delta);
-                    Selected.In = Math.Max(0, dragClipIn + delta * sp);
-                    Selected.Duration = Math.Max(0.1, dragClipDur - delta);
+                    if (Selected.Kind == ClipKind.Sequence)
+                    {
+                        // 复合片段：往左拖超过入点就不再钳死，改成降速补齐（内容铺满这一段）
+                        SeqRenderer.StretchLeft(Ctx, Selected, newStart,
+                            dragClipStart, dragClipDur, dragClipIn, dragClipSpeed);
+                    }
+                    else
+                    {
+                        var delta = newStart - dragClipStart;
+                        var sp = Math.Max(0.1, Selected.Speed);
+                        var maxLeft = Math.Min(dragClipIn / sp, dragClipStart); // 可为正数
+                        if (delta < -maxLeft) delta = -maxLeft;
+                        if (dragClipDur - delta < 0.1) delta = dragClipDur - 0.1;
+                        Selected.Start = Math.Max(0, dragClipStart + delta);
+                        Selected.In = Math.Max(0, dragClipIn + delta * sp);
+                        Selected.Duration = Math.Max(0.1, dragClipDur - delta);
+                    }
                 }
                 else if (dragMode == 2)
                 {
