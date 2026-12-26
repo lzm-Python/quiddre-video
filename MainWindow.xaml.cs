@@ -458,10 +458,12 @@ namespace Quiddre
 
         // ---------- 项目 ----------
 
-        /// <summary>画布比例。之前画布写死 1920×1080，竖屏素材进来只能缩成中间一条、两边全黑，且事后改不了。</summary>
+        /// <summary>画布比例。之前画布写死 1920×1080，竖屏素材进来只能缩成中间一条、两边全黑，且事后改不了。
+        /// 进了复合片段之后改的是子时间线自己的画布，主时间线的画布不受影响（它会把子画面等比缩放居中）。</summary>
         void OnCanvasMenu(object sender, RoutedEventArgs e)
         {
             if (_ctx == null) { Status("先打开一个项目"); return; }
+            var inSub = _ctx.CurrentTimelineId != ProjectContext.MainTimelineId;
             var menu = new ContextMenu();
             void Add(string title, int w, int h)
             {
@@ -469,6 +471,8 @@ namespace Quiddre
                 mi.Click += (s, ev) => SetCanvas(w, h);
                 menu.Items.Add(mi);
             }
+            if (inSub)
+                menu.Items.Add(new MenuItem { Header = "子画布（只影响这条复合片段）", IsEnabled = false });
             Add("竖屏 9:16", 1080, 1920);
             Add("竖屏 4:5", 1080, 1350);
             Add("方形 1:1", 1080, 1080);
@@ -482,14 +486,19 @@ namespace Quiddre
         {
             if (_ctx == null) return;
             if (_ctx.Timeline.Width == w && _ctx.Timeline.Height == h) return;
+            var inSub = _ctx.CurrentTimelineId != ProjectContext.MainTimelineId;
             _ctx.Timeline.Width = w;
             _ctx.Timeline.Height = h;
-            _ctx.Project.Width = w;
-            _ctx.Project.Height = h;
+            // 工程画布只在主时间线里跟着改；在子时间线里改的是它自己那份，工程的宽高原样保留
+            if (!inSub)
+            {
+                _ctx.Project.Width = w;
+                _ctx.Project.Height = h;
+            }
             _ctx.Save();
             Timeline.InvalidateVisual();
             if (_preview != null) _preview.Invalidate();
-            Status($"画布已改为 {w}×{h}");
+            Status(inSub ? $"子画布已改为 {w}×{h}，主时间线里按等比缩放居中" : $"画布已改为 {w}×{h}");
         }
 
         void OnNewProject(object sender, RoutedEventArgs e)
