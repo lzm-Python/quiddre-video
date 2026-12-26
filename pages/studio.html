@@ -38,6 +38,7 @@
     <button class="tbtn" id="btnJson" title="工程就是两个 JSON，可以直接改">工程文本</button>
     <button class="tbtn" id="btnPack" title="把工程和素材打成一个 .qvd，双击就能重新打开">存成单文件</button>
     <button class="tbtn" id="btnCanvas">画布 ▾</button>
+    <button class="tbtn" id="btnSeq" title="把选中的片段打包成一条子时间线；双击复合片段进入编辑">复合片段</button>
     <div class="spacer"></div>
     <div id="projName">—</div>
     <button class="tbtn cache" id="btnPreview" title="把整条时间线预渲成低清晰度缓存，播放就不卡了">缓存 —</button>
@@ -134,6 +135,9 @@
     <button id="btnAddText">＋文字</button>
     <div class="sep"></div>
     <button id="btnFit">适应</button>
+    <div class="sep"></div>
+    <span id="seqCrumb" style="display:none" title="点一下回到上一级时间线"></span>
+    <button id="btnSeqBack" style="display:none" title="回到上一级时间线">◀ 返回上级</button>
     <div class="spacer"></div>
     <span style="color:var(--dim2);font-size:11px" id="tlInfo"></span>
   </div>
