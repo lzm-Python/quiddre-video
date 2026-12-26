@@ -81,16 +81,18 @@ namespace Quiddre
                     {
                         EmbedMedia = ArchiveEmbedMedia,
                         Name = Project.Name,
-                        Width = Timeline.Width,
-                        Height = Timeline.Height,
-                        Fps = Timeline.Fps,
-                        Duration = TimelineLength()
+                        // 包的元数据永远记主时间线画布：当前可能正开在一条子时间线里，
+                        // 拿 Timeline 的宽高写进去会把整个工程的画布改成子画布的
+                        Width = Project.Width,
+                        Height = Project.Height,
+                        Fps = Project.Fps,
+                        Duration = MainTimelineLength()
                     });
                     ArchiveStructDirty = false;
                 }
                 else
                 {
-                    Qvd.WriteJsonOnly(ArchivePath, Root, Project.Name, Timeline.Width, Timeline.Height, Timeline.Fps, TimelineLength());
+                    Qvd.WriteJsonOnly(ArchivePath, Root, Project.Name, Project.Width, Project.Height, Project.Fps, MainTimelineLength());
                 }
             }
             catch { /* 写包失败不能连累工作区，下一次保存再试 */ }
@@ -105,6 +107,14 @@ namespace Quiddre
                         foreach (var c in t.Clips)
                             max = Math.Max(max, c.Start + c.Duration);
             return max;
+        }
+
+        /// <summary>主时间线的长度。正在子时间线里编辑时，包的元数据要用这个，不能用子时间线的。</summary>
+        public double MainTimelineLength()
+        {
+            if (CurrentTimelineId == MainTimelineId) return TimelineLength();
+            var doc = LoadTimeline(MainTimelineId);
+            return doc?.Length ?? TimelineLength();
         }
 
         static readonly JsonSerializerOptions JsonOpts = new JsonSerializerOptions
@@ -216,7 +226,13 @@ namespace Quiddre
         {
             EnsureDirs();
             Project.Updated = DateTime.Now.ToString("s");
-            Project.Width = Timeline.Width; Project.Height = Timeline.Height; Project.Fps = Timeline.Fps;
+            // 只有当前开的是主时间线，工程画布才跟着它走。
+            // 在子时间线里编辑时把工程的宽高改成子画布，会让主时间线跟着变成子尺寸，
+            // 包（.qvd）的元数据也会被写成子画布，等于拆了东墙补西墙。
+            if (CurrentTimelineId == MainTimelineId)
+            {
+                Project.Width = Timeline.Width; Project.Height = Timeline.Height; Project.Fps = Timeline.Fps;
+            }
             File.WriteAllText(ProjectFile, JsonSerializer.Serialize(Project, JsonOpts));
             if (CurrentTimelineId == MainTimelineId)
             {
