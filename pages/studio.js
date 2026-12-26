@@ -884,13 +884,16 @@ $('#btnOpen').onclick = async () => {
 
 $('#btnCanvas').onclick = () => {
   if (!S.tl) return;
-  openModal('画布比例', `<div class="chiprow" id="cRatio">
+  const inSub = !!(S.seqInfo && S.seqInfo.currentTimelineId && S.seqInfo.currentTimelineId !== 'timeline-01');
+  openModal(inSub ? '子画布比例' : '画布比例', `<div class="chiprow" id="cRatio">
       ${[['1920x1080','16:9'],['1080x1920','9:16'],['1080x1350','4:5'],['1080x1080','1:1'],['1440x1080','4:3'],['1080x1920','抖音竖屏']]
         .map(([r, n], i) => `<div class="chip ${S.tl.width+'x'+S.tl.height === r && i < 5 ? 'on' : ''}" data-r="${r}">${n}</div>`).join('')}
     </div>
     <div class="row"><label>宽</label><input type="number" id="cW" value="${S.tl.width}"></div>
     <div class="row"><label>高</label><input type="number" id="cH" value="${S.tl.height}"></div>
-    <div style="color:var(--dim);font-size:12px">改画布不会重新裁切素材，只是换输出尺寸。</div>`, [
+    <div style="color:var(--dim);font-size:12px">${inSub
+        ? '这是这条复合片段自己的画布：主时间线里它会按等比缩放居中，工程画布不受影响。'
+        : '改画布不会重新裁切素材，只是换输出尺寸。'}</div>`, [
     { t: '取消', cls: 'btn ghost' },
     { t: '应用', cls: 'btn gold', fn: async () => {
         const w = +$('#cW').value, h = +$('#cH').value;
