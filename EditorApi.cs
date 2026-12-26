@@ -1517,26 +1517,25 @@ namespace Quiddre
             var ctx = Ctx();
             var m = ctx.FindMaterial(req?.MaterialId);
             if (m == null) { ApiServer.Write(client, 404, new { ok = false, error = "没找到素材" }); return; }
-            Task.Run(() =>
+            // 原先 Task.Run 之后才写响应，可连接在 Route 返回时就被 using 关掉了，
+            // 于是这个接口一直空响应：网页版点语音转字幕，等半天什么都不给。改成同步执行。
+            try
             {
-                try
+                var wav = Path.Combine(ctx.TmpDir, "asr_" + m.Id + ".wav");
+                Ffmpeg.ExtractWav(m.Path, wav);
+                var model = AiTools.DefaultModelPath;
+                if (!File.Exists(model))
                 {
-                    var wav = Path.Combine(ctx.TmpDir, "asr_" + m.Id + ".wav");
-                    Ffmpeg.ExtractWav(m.Path, wav);
-                    var model = AiTools.DefaultModelPath;
-                    if (!File.Exists(model))
-                    {
-                        ApiServer.Write(client, 400, new { ok = false, error = "缺少语音模型，请先下载 ggml-base.bin 到 " + AiTools.ModelDir });
-                        return;
-                    }
-                    var segs = AiTools.TranscribeAsync(wav, model, null, CancellationToken.None).GetAwaiter().GetResult();
-                    ApiServer.Write(client, 200, new { ok = true, segments = segs });
+                    ApiServer.Write(client, 400, new { ok = false, error = "缺少语音模型，请先下载 ggml-base.bin 到 " + AiTools.ModelDir });
+                    return;
                 }
-                catch (Exception ex)
-                {
-                    ApiServer.Write(client, 500, new { ok = false, error = ex.Message });
-                }
-            });
+                var segs = AiTools.TranscribeAsync(wav, model, null, CancellationToken.None).GetAwaiter().GetResult();
+                ApiServer.Write(client, 200, new { ok = true, segments = segs });
+            }
+            catch (Exception ex)
+            {
+                ApiServer.Write(client, 500, new { ok = false, error = ex.Message });
+            }
         }
 
         static void AiTts(TcpClient client, string body)
