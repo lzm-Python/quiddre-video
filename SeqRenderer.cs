@@ -238,6 +238,11 @@ namespace Quiddre
 
         /// <summary>
         /// 拆开复合片段：把子时间线里的片段按原时间铺回当前时间线，复合片段本身删掉。
+        ///
+        /// 注意不能只给 Start 加个偏移就算了。复合片段在主时间线上占 [Start, End)，
+        /// 但它读的是子文件 [In, In + Duration*Speed) 这一段；子时间线里的时刻 u
+        /// 落回主时间线是 Start + (u - In) / Speed。所以入点、变速、被裁掉的头尾
+        /// 都得一起换算，否则加过速或往前挪过入点的复合片段拆开就是错位的。
         /// 片段是深拷贝，拆完之后两边改谁都不影响谁。返回铺回来的片段数。
         /// </summary>
         public static int Unpack(ProjectContext ctx, string clipId)
@@ -248,18 +253,49 @@ namespace Quiddre
             var doc = ctx.LoadTimeline(seqClip.SeqId);
             if (doc == null) return 0;
 
-            var count = 0;
+            var spd = Math.Max(0.1, seqClip.Speed);
+            var winFrom = Math.Max(0, seqClip.In);
+            var winTo = winFrom + seqClip.Duration * spd;
             var baseStart = seqClip.Start;
+
+            var count = 0;
             foreach (var st in doc.Tracks)
             {
-                var dest = ctx.Timeline.Tracks.FirstOrDefault(t => t.Id == st.Id && t.Type == st.Type)
-                           ?? ctx.Timeline.Tracks.FirstOrDefault(t => t.Type == st.Type);
-                if (dest == null) dest = NewTrack(ctx.Timeline, st.Type);
-                foreach (var c in st.Clips)
+                // 先把这一轨要铺回的片段算出来：位置、被裁掉的头、剩下多长
+                var items = new List<(Clip src, double a, double b)>();
+                foreach (var c in st.Clips.OrderBy(x => x.Start))
                 {
-                    var copy = DeepCopy(c);
+                    var a = Math.Max(c.Start, winFrom);
+                    var b = Math.Min(c.End, winTo);
+                    if (b <= a + 0.001) continue;      // 整段落在复合片段读的范围外，铺回去也看不见
+                    items.Add((c, a, b));
+                }
+                if (items.Count == 0) continue;
+
+                var dest = PickDest(ctx.Timeline, st, items, seqClip);
+                foreach (var (src, a, b) in items)
+                {
+                    var copy = DeepCopy(src);
                     copy.Id = Guid.NewGuid().ToString("N");
-                    copy.Start += baseStart;
+                    var cutHead = a - src.Start;                       // 子时间线里被切掉的头长
+                    copy.Start = baseStart + (a - winFrom) / spd;
+                    copy.Duration = Math.Max(0.02, (b - a) / spd);
+                    copy.In = Math.Max(0, src.In + cutHead * Math.Max(0.1, src.Speed));
+
+                    // 复合片段自己的速度叠到片段上：主时间线上跑得快，片段读素材也更快
+                    if (copy.HasSpeedCurve)
+                    {
+                        var pts = (copy.SpeedCurve ?? new List<SpeedPoint>())
+                            .Where(p => p.T >= cutHead - 0.001 && p.T <= (b - src.Start) + 0.001)
+                            .Select(p => new SpeedPoint { T = p.T - cutHead, Speed = Math.Max(0.05, p.Speed * spd) })
+                            .ToList();
+                        copy.SpeedCurve = pts.Count >= 2 ? pts : null;
+                    }
+                    else
+                    {
+                        copy.Speed = Math.Max(0.05, Math.Max(0.1, src.Speed) * spd);
+                    }
+
                     copy.ParentId = null;
                     if (!string.IsNullOrWhiteSpace(copy.SeqId))
                     {
@@ -274,6 +310,33 @@ namespace Quiddre
             ctx.Timeline.Normalize();
             ctx.Save();
             return count;
+        }
+
+        /// <summary>
+        /// 给一轨子片段挑主时间线上的落点：优先同类型且这段区间空着的轨道，
+        /// 全被占了就新开一条。以前一律塞进"第一个同类型轨道"，
+        /// 铺回去会和那条轨道上原有的片段叠在一起，画面直接对不上。
+        /// </summary>
+        static Track PickDest(TimelineDoc doc, Track sub, List<(Clip src, double a, double b)> items, Clip seqClip)
+        {
+            bool Free(Track t)
+            {
+                if (t.Type != sub.Type) return false;
+                foreach (var c in t.Clips)
+                {
+                    if (c == seqClip) continue;     // 复合片段自己马上要删掉，不算占用
+                    foreach (var (_, a, b) in items)
+                    {
+                        var ca = a; var cb = b;
+                        if (ca < c.End - 0.02 && cb > c.Start + 0.02) return false;
+                    }
+                }
+                return true;
+            }
+            // 同名同名轨先试，再试同类型任意一条
+            var hit = doc.Tracks.FirstOrDefault(t => t.Id == sub.Id && Free(t))
+                      ?? doc.Tracks.FirstOrDefault(Free);
+            return hit ?? NewTrack(doc, sub.Type);
         }
 
         static Track NewTrack(TimelineDoc doc, TrackType type)
