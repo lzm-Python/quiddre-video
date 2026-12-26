@@ -155,6 +155,13 @@ namespace Quiddre
                     case "POST /clip/split": ClipSplit(client, body); return true;
                     case "POST /clip/duplicate": ClipDuplicate(client, body); return true;
 
+                    // 2.4.0：复合片段（多时间线嵌套）
+                    case "POST /seq/pack": SeqPack(client, body); return true;
+                    case "POST /seq/open": SeqOpen(client, body); return true;
+                    case "POST /seq/back": SeqBack(client); return true;
+                    case "POST /seq/render": SeqRender(client, body); return true;
+                    case "POST /seq/unpack": SeqUnpack(client, body); return true;
+
                     case "POST /track/add": TrackAdd(client, body); return true;
                     case "POST /track/delete": TrackDelete(client, body); return true;
                     case "POST /track/update": TrackUpdate(client, body); return true;
@@ -223,8 +230,19 @@ namespace Quiddre
                 timeline = ctx.Timeline,
                 materials = ctx.Materials,
                 length = ctx.Timeline.Length,
-                version = ApiServer.Version
+                version = ApiServer.Version,
+                currentTimelineId = ctx.CurrentTimelineId ?? ProjectContext.MainTimelineId,
+                nested = (ctx.CurrentTimelineId ?? ProjectContext.MainTimelineId) != ProjectContext.MainTimelineId,
+                depth = ctx.SeqStack.Count,
+                breadcrumb = Breadcrumb(ctx),
+                seqNames = ctx.SeqNames
             };
+        }
+
+        class SeqPackReq
+        {
+            public string Name { get; set; }
+            public List<string> ClipIds { get; set; }
         }
 
         static void State(TcpClient client, string query)
@@ -739,6 +757,148 @@ namespace Quiddre
             }
         }
 
+        // ───────────── 复合片段（嵌套时间线） ─────────────
+
+        /// <summary>面包屑：主时间线 → 一路上进来的各条子时间线。</summary>
+        static List<object> Breadcrumb(ProjectContext ctx)
+        {
+            var list = new List<object> { new { id = ProjectContext.MainTimelineId, name = "主时间线" } };
+            foreach (var id in ctx.SeqStack)
+            {
+                if (id == ProjectContext.MainTimelineId) continue;
+                var name = ctx.SeqNames != null && ctx.SeqNames.TryGetValue(id, out var n) ? n : id;
+                list.Add(new { id, name });
+            }
+            var cur = ctx.CurrentTimelineId ?? ProjectContext.MainTimelineId;
+            var cname = ctx.SeqNames != null && ctx.SeqNames.TryGetValue(cur, out var m) ? m : ctx.Timeline?.Name;
+            if (cur != ProjectContext.MainTimelineId) list.Add(new { id = cur, name = cname });
+            return list;
+        }
+
+        /// <summary>把选中的片段打包成一条子时间线，原位置换成一个复合片段。</summary>
+        static void SeqPack(TcpClient client, string body)
+        {
+            var req = Parse<SeqPackReq>(body);
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                if (ctx.SeqStack.Count >= SeqRenderer.MaxDepth)
+                {
+                    ApiServer.Write(client, 400, new { ok = false, error = $"最多套 {SeqRenderer.MaxDepth} 层复合片段" });
+                    return;
+                }
+                var seqClip = SeqRenderer.Pack(ctx, req?.ClipIds, req?.Name);
+                if (seqClip == null)
+                {
+                    ApiServer.Write(client, 400, new { ok = false, error = "没选到片段" });
+                    return;
+                }
+                var sub = ctx.LoadTimeline(seqClip.SeqId);
+                ApiServer.Write(client, 200, new
+                {
+                    ok = true,
+                    seqId = seqClip.SeqId,
+                    id = seqClip.Id,
+                    seqLength = sub?.Length ?? seqClip.Duration,
+                    state = Snapshot(ctx)
+                });
+            }
+        }
+
+        /// <summary>进入复合片段编辑：给的可以是复合片段的 clip id，也可以是 seqId。</summary>
+        static void SeqOpen(TcpClient client, string body)
+        {
+            var req = Parse<IdReq>(body);
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var id = req?.Id;
+                if (string.IsNullOrWhiteSpace(id))
+                {
+                    ApiServer.Write(client, 400, new { ok = false, error = "缺 id" });
+                    return;
+                }
+                var clip = ctx.Timeline.Tracks.SelectMany(t => t.Clips).FirstOrDefault(c => c.Id == id);
+                var seqId = clip != null ? clip.SeqId : id;
+                if (string.IsNullOrWhiteSpace(seqId))
+                {
+                    ApiServer.Write(client, 404, new { ok = false, error = "这不是复合片段" });
+                    return;
+                }
+                if (seqId == (ctx.CurrentTimelineId ?? ProjectContext.MainTimelineId))
+                {
+                    ApiServer.Write(client, 400, new { ok = false, error = "已经在这条时间线里了" });
+                    return;
+                }
+                var doc = ctx.EnterSeq(seqId);
+                if (doc == null)
+                {
+                    ApiServer.Write(client, 404, new { ok = false, error = "找不到这条子时间线" });
+                    return;
+                }
+                ctx.SeqNames[seqId] = doc.Name;
+                ApiServer.Write(client, 200, Snapshot(ctx));
+            }
+        }
+
+        static void SeqBack(TcpClient client)
+        {
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                if (ctx.SeqStack.Count == 0)
+                {
+                    ApiServer.Write(client, 400, new { ok = false, error = "已经在主时间线" });
+                    return;
+                }
+                var doc = ctx.LeaveSeq();
+                if (doc == null)
+                {
+                    ApiServer.Write(client, 404, new { ok = false, error = "回不去了" });
+                    return;
+                }
+                Save();
+                ApiServer.Write(client, 200, Snapshot(ctx));
+            }
+        }
+
+        /// <summary>手动把某条子时间线渲成缓存（不传 id 就渲当前时间线里用到的全部）。</summary>
+        static void SeqRender(TcpClient client, string body)
+        {
+            var req = Parse<IdReq>(body);
+            var ctx = Ctx();
+            Task.Run(async () =>
+            {
+                var list = new List<string>();
+                if (!string.IsNullOrWhiteSpace(req?.Id)) list.Add(req.Id);
+                else foreach (var c in ctx.Timeline.Tracks.SelectMany(t => t.Clips).Where(c => c.Kind == ClipKind.Sequence))
+                    if (!string.IsNullOrWhiteSpace(c.SeqId) && !list.Contains(c.SeqId)) list.Add(c.SeqId);
+                foreach (var id in list) await SeqRenderer.Ensure(ctx, id, CancellationToken.None);
+            });
+            ApiServer.Write(client, 200, new { ok = true });
+        }
+
+        static void SeqUnpack(TcpClient client, string body)
+        {
+            var req = Parse<IdReq>(body);
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                if (string.IsNullOrWhiteSpace(req?.Id))
+                {
+                    ApiServer.Write(client, 400, new { ok = false, error = "缺 id" });
+                    return;
+                }
+                var n = SeqRenderer.Unpack(ctx, req.Id);
+                if (n == 0)
+                {
+                    ApiServer.Write(client, 400, new { ok = false, error = "这不是复合片段，或者它里面的数据不见了" });
+                    return;
+                }
+                ApiServer.Write(client, 200, new { ok = true, count = n, state = Snapshot(ctx) });
+            }
+        }
+
         static Track AddTrack(TimelineDoc doc, TrackType type)
         {
             var name = type == TrackType.Audio ? "音频 " : type == TrackType.Text ? "文字 " : "视频 ";
@@ -845,6 +1005,14 @@ namespace Quiddre
             {
                 job.State = "running";
                 job.Total = Math.Max(0.1, t1 - t0);
+                // 复合片段必须先有中间文件，不然滤镜图里这一段会被跳过（导出成黑屏）
+                try
+                {
+                    job.State = "nested";
+                    SeqRenderer.EnsureAll(ctx, p => job.Progress = p * 0.25, CancellationToken.None).GetAwaiter().GetResult();
+                    job.State = "running";
+                }
+                catch { }
                 var plan = GraphBuilder.Build(ctx, t0, t1, w, h, preview, outPath, ctx.CacheDir, false, opt);
                 var tail = new List<string>();
                 var rc = Ffmpeg.RunAsync(plan.Args, ctx.CacheDir, plan.Duration,
@@ -928,6 +1096,7 @@ namespace Quiddre
                 try { if (File.Exists(outPath) && new FileInfo(outPath).Length < 200) File.Delete(outPath); } catch { }
                 if (!File.Exists(outPath))
                 {
+                    try { SeqRenderer.EnsureAll(ctx, null, CancellationToken.None).GetAwaiter().GetResult(); } catch { }
                     var plan = GraphBuilder.Build(ctx, t, t + 0.2, w, h, true, outPath, ctx.CacheDir, true);
                     var log = Ffmpeg.RunCapture(Ffmpeg.Exe, plan.Args.ToArray(), 60000);
                     if (!File.Exists(outPath))
@@ -945,6 +1114,7 @@ namespace Quiddre
             }
             catch (Exception ex)
             {
+                Log("抽帧异常: " + ex.ToString());
                 ApiServer.WriteRaw(client, 500, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(ex.Message));
             }
         }
