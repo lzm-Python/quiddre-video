@@ -279,6 +279,14 @@ function startClipDrag(e, el) {
     const trackId = clip._trackId || trackOfClip(clip.id);
     delete clip._trackId;
     try {
+      // 复合片段拖右边缘 = 按比例变速，整条子时间线铺满这一段；
+      // 服务端算速度，前端不用知道子时间线有多长
+      if (isRight && clip.kind === 4) {
+        const r = await api('/api/clip/stretch', { id: clip.id, duration: clip.duration });
+        S.tl = r.state.timeline; renderTL(); renderProps(); saveSoon(); invalidatePreview();
+        toast('复合片段已按 ' + r.speed.toFixed(2) + ' 倍速铺满 ' + r.duration.toFixed(2) + ' 秒', 2200);
+        return;
+      }
       const r = await api('/api/clip/set', { trackId, clip });
       S.tl = r.timeline; renderTL(); renderProps(); saveSoon(); invalidatePreview();
     } catch (err) { toast(err.message); }
