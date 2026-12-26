@@ -777,8 +777,10 @@ namespace Quiddre
             if (track != null) track.Clips.Remove(_selected);
             Timeline.Selected = null;
             _selected = null;
+            var gc = SeqRenderer.CollectGarbage(_ctx);
             BuildProps(null);
             MarkDirty();
+            if (gc > 0) Status($"已删除（顺带回收 {gc} 条没人用的子时间线）");
         }
 
         void OnZoomFit(object sender, RoutedEventArgs e) => Timeline.ZoomFit();
