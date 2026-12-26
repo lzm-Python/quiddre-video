@@ -732,7 +732,9 @@ namespace Quiddre
 
                 foreach (var t in ctx.Timeline.Tracks) t.Clips.RemoveAll(c => ids.Contains(c.Id));
                 Save();
-                ApiServer.Write(client, 200, new { ok = true, removed = ids.Count, timeline = ctx.Timeline, length = ctx.Timeline.Length });
+                // 删掉最后一个引用某条子时间线的复合片段后，它里面的内容就成了孤儿，顺手回收
+                var gc = SeqRenderer.CollectGarbage(ctx);
+                ApiServer.Write(client, 200, new { ok = true, removed = ids.Count, gc, timeline = ctx.Timeline, length = ctx.Timeline.Length });
             }
         }
 
@@ -781,11 +783,17 @@ namespace Quiddre
                     var c = t.Clips.FirstOrDefault(x => x.Id == req?.Id);
                     if (c == null) continue;
                     var copy = c.Clone();
+                    // 复合片段复制要连内容一起复制一份，否则两份共用同一条子时间线，改一个另一个跟着变
+                    if (copy.Kind == ClipKind.Sequence && !string.IsNullOrWhiteSpace(copy.SeqId))
+                    {
+                        var newSeq = SeqRenderer.DuplicateTree(ctx, copy.SeqId);
+                        if (!string.IsNullOrWhiteSpace(newSeq)) copy.SeqId = newSeq;
+                    }
                     copy.Start = c.End;
                     t.Clips.Add(copy);
                     t.Clips = t.Clips.OrderBy(x => x.Start).ToList();
                     Save();
-                    ApiServer.Write(client, 200, new { ok = true, timeline = ctx.Timeline, id = copy.Id });
+                    ApiServer.Write(client, 200, new { ok = true, timeline = ctx.Timeline, id = copy.Id, seqId = copy.SeqId });
                     return;
                 }
                 ApiServer.Write(client, 404, new { ok = false, error = "没找到片段" });
