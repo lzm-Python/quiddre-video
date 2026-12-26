@@ -56,6 +56,10 @@ namespace Quiddre
                 sb.Append((int)t.Type).Append(t.Hidden ? '1' : '0').Append(t.Muted ? '1' : '0');
                 foreach (var c in t.Clips.OrderBy(x => x.Start).ThenBy(x => x.Id))
                 {
+                    // 复合片段里改了东西，片段自己的字段一个都没变，得把子时间线内容哈希也拼进来，
+                    // 否则整条预览缓存不会失效，播放的还是改动前的画面。
+                    if (c.Kind == ClipKind.Sequence && !string.IsNullOrWhiteSpace(c.SeqId))
+                        sb.Append("sq").Append(SeqRenderer.HashOf(ctx, c.SeqId)).Append(';');
                     sb.Append(c.Id).Append(',').Append(c.MaterialId).Append(',').Append((int)c.Kind).Append(',')
                       .Append(N(c.Start)).Append(',').Append(N(c.In)).Append(',').Append(N(c.Duration)).Append(',')
                       .Append(N(c.Speed)).Append(',').Append(N(c.Volume)).Append(',').Append(c.Muted ? 1 : 0).Append(',')
@@ -177,6 +181,9 @@ namespace Quiddre
                     var file = FileFor(snap, fp, height);
                     var tmp = file + ".part.mp4";
                     try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+
+                    // 复合片段必须先有自己的中间 mp4，不然这一段会被当成缺失素材跳过，渲出来是黑的
+                    SeqRenderer.EnsureAll(snap, null, CancellationToken.None).GetAwaiter().GetResult();
 
                     var plan = GraphBuilder.Build(snap, 0, total, w, h, true, tmp, snap.CacheDir);
                     var rc = Ffmpeg.RunAsync(plan.Args, snap.CacheDir, plan.Duration, null,
