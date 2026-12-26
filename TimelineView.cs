@@ -359,10 +359,16 @@ namespace Quiddre
                 {
                     var end = Math.Max(Selected.Start + 0.1, SnapValue(t, Selected));
                     var nd = end - Selected.Start;
-                    // 不能拉过素材本身剩下的长度，否则尾部会冻在最后一帧
-                    var cap = MaterialCap(Selected);
-                    if (cap > 0 && nd > cap) nd = cap;
-                    Selected.Duration = Math.Max(0.1, nd);
+                    if (Selected.Kind == ClipKind.Sequence)
+                        // 复合片段拖长拖短 = 按比例变速，内容始终铺满这一段，不会黑尾也不会截断
+                        SeqRenderer.StretchTo(Ctx, Selected, nd);
+                    else
+                    {
+                        // 不能拉过素材本身剩下的长度，否则尾部会冻在最后一帧
+                        var cap = MaterialCap(Selected);
+                        if (cap > 0 && nd > cap) nd = cap;
+                        Selected.Duration = Math.Max(0.1, nd);
+                    }
                 }
                 Changed?.Invoke();
                 InvalidateVisual();
