@@ -59,6 +59,10 @@ namespace Quiddre
                 {
                     if (clip.End <= t0 + 0.001 || clip.Start >= t1 - 0.001) continue;
                     sb.Append(JsonSerializer.Serialize(clip)).Append(';');
+                    // 复合片段：片段自己的 JSON 不会因子时间线改动而变化，得把子时间线的内容哈希也算进来，
+                    // 不然改了里面那一层，主时间线的预览段 key 不变，播放的还是老画面。
+                    if (clip.Kind == ClipKind.Sequence && !string.IsNullOrWhiteSpace(clip.SeqId))
+                        sb.Append("seq:").Append(SeqRenderer.HashOf(ctx, clip.SeqId)).Append(';');
                     var mat = ctx.FindMaterial(clip.MaterialId);
                     if (mat != null)
                     {
