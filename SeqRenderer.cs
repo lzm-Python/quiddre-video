@@ -103,6 +103,34 @@ namespace Quiddre
             return null;
         }
 
+        /// <summary>子时间线的时长。拖边缘要按比例折算速度时得知道内容有多长。</summary>
+        public static double Length(ProjectContext ctx, string seqId)
+        {
+            if (string.IsNullOrWhiteSpace(seqId)) return 0;
+            var doc = seqId == (ctx.CurrentTimelineId ?? ProjectContext.MainTimelineId)
+                ? ctx.Timeline
+                : ctx.LoadTimeline(seqId);
+            return doc?.Length ?? 0;
+        }
+
+        /// <summary>
+        /// 把复合片段拉到指定占用时长：内容按比例变速，整条子时间线始终铺满这一段。
+        /// 以前拖右边缘只改 Duration、Speed 不动，拖长就读过子文件末尾（画面定格再黑尾），
+        /// 拖短就把后半段直接截掉。现在拖长变慢、拖短变快，画面完整。
+        /// 已经用左边缘裁过开头的（In &gt; 0），只把剩下的部分铺满，不会把裁掉的又接回来。
+        /// </summary>
+        public static bool StretchTo(ProjectContext ctx, Clip clip, double duration)
+        {
+            if (clip?.Kind != ClipKind.Sequence || string.IsNullOrWhiteSpace(clip.SeqId)) return false;
+            var len = Length(ctx, clip.SeqId);
+            if (len < 0.05) return false;
+            var d = Math.Max(0.05, duration);
+            var avail = Math.Max(0.05, len - Math.Max(0, clip.In));
+            clip.Duration = d;
+            clip.Speed = Math.Max(0.05, Math.Min(20, avail / d));
+            return true;
+        }
+
         /// <summary>把复合片段包装成一个普通素材，尺寸与时长都取它子时间线的。</summary>
         public static MediaItem Virtual(ProjectContext ctx, Clip clip)
         {
