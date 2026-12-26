@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.4.0**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.4.1**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.4.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.4.0-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.4.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.4.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.4.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.4.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.4.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
-| `QuiddreVideo-2.4.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
+| `QuiddreVideo-2.4.1-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.4.1-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.4.1-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.4.1-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.4.1-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.4.1-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.4.1-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
+| `QuiddreVideo-2.4.1-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -236,6 +236,12 @@ QuiddreVideo.exe --selftest
 - 32 位包内置 32 位 ffmpeg，包体比 64 位大（约 34MB 对 19MB）：32 位 ffmpeg 本身就被 UPX 压不动
 
 ## 更新记录
+
+**2.4.1**
+- 修：改了复合片段里面的东西，主时间线的预览缓存不认。片段自己的 JSON 一个字段都没变，段缓存与整条预览的指纹都只算主时间线，所以改完子时间线播放还是老画面。现在两处指纹都把子时间线的内容哈希拼进去，改完立刻换新缓存（实测：红片段亮度 0.5/暖 1 时整条缓存 `c_480p_78df73df…` t=3 为 255,145,146；改回 0/0 后换成 `c_480p_b1012b6a…`，t=3 回到 254,0,0）
+- 修：建整条预览缓存前先把复合片段的中间 mp4 渲好。以前主时间线只有一个紫色片段、缓存又刚失效时，滤镜图里这一段被当成缺失素材跳过，直接渲出一条黑片（实测 t=3 为 1,0,2）
+- 修：打开工程后「导入素材后拖到时间线，按空格播放」这行提示一直压在预览画面上。这行只在播放头变化时更新过，打开工程时没重算；现在载入完就按时间线长度决定显不显示
+- 另：32 位包的版本号以前漏同步，包里的 `/health` 还报 2.3.1，这次与主工程对齐
 
 **2.4.0**
 - 加：复合片段。选中的片段（连挂在它下面的字幕、贴图）一键打包成一条新的子时间线，主时间线原来的位置留下一个紫色片段引用它；双击这个片段进去改，顶栏面包屑点一下就回来。最多套三层，第四层会被挡下并提示
