@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.4.4**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.4.5**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.4.4-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.4.4-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.4.4-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.4.4-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.4.4-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.4.4-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.4.4-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
-| `QuiddreVideo-2.4.4-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
+| `QuiddreVideo-2.4.5-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.4.5-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.4.5-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.4.5-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.4.5-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.4.5-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.4.5-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
+| `QuiddreVideo-2.4.5-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -237,6 +237,12 @@ QuiddreVideo.exe --selftest
 
 ## 更新记录
 
+**2.4.5**
+- 改：复合片段拖左边缘往左越过入点 0 时不再是「拖不动」，改成降速补齐——把片段原本用到的那段内容（从子文件开头到原来的末端）按比例拉慢，铺满这一段。以前入点钳到 0 就顶住了，左边空不出来
+- 例：子时间线 4 秒（前 2 绿后 2 红），片段只用了子 1~3 秒、占主时间线 2~4 秒。往左拖到 0 秒后，内容区间变成子 0~3 秒、速度 0.75 倍铺满 0~4 秒，实测 t=1 绿、t=2 还是绿、t=3.4 已进红（如果拿整条 4 秒硬塞进去，t=2 就该是红了）
+- 说明：只拉回原本用着的内容区间，不会顺便把没用到的子文件尾部也拉进来（那个要往右拖右边缘）
+- 加：`/api/clip/stretch-left`（`{id, start, origStart, origDuration, origIn, origSpeed}`）——网页版拖左边缘走它；桌面版直接走同一套 `SeqRenderer.StretchLeft`。拖动过程中的原始值由前端带上，服务端每次按原始值重算，不会累积漂移
+- 修：仓库里的 `QuiddreCore/QuiddreCore.csproj` 被 Windows 结构覆盖，Linux 上 publish 会去找并不存在的 `QuiddreVideo/*.cs`。恢复成两种布局都能编的条件引用（Windows 工程并排 / 仓库平铺）
 **2.4.4**
 - 加：复制复合片段得到的是独立副本。以前复制只是把同一个子时间线再引用一遍，改副本等于改原件；现在整棵树深拷贝（新 id、名字加「副本」，里面还嵌套的复合片段也换新 id），实测复制后在原件里把红片段亮度调到 0.6，原件 t=2 变成 250,170,170，副本 t=6 仍是 249,0,0；两层嵌套复制后子时间线从 2 条变 4 条、副本内层 id 与原内层不同
 - 加：删掉复合片段顺手回收没人用的子时间线与中间 mp4。按主时间线逐层收集还在被引用的 id，其余 `timelines/*.json` 与 `cache/seq/*.mp4` 清掉，接口返回 `gc` 数量，桌面版状态栏提示「顺带回收 N 条没人用的子时间线」。实测删两个复合片段各回收 1 条，子时间线与中间文件都归零
