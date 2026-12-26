@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 
 namespace Quiddre
 {
-    public enum ClipKind { Video, Image, Audio, Text }
+    public enum ClipKind { Video, Image, Audio, Text, Sequence }
 
     /// <summary>转场。这一版用"入场"的方式实现：片段开头 d 秒内完成过渡，
     /// 不做时间轴重叠，所以不会打乱后面片段的位置。
@@ -247,6 +247,8 @@ namespace Quiddre
     {
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
         public string MaterialId { get; set; }
+        /// <summary>复合片段的来源时间线 id（Kind=Sequence 时有效）。指向 timelines/&lt;id&gt;.json。</summary>
+        public string SeqId { get; set; }
         public ClipKind Kind { get; set; } = ClipKind.Video;
         public string Name { get; set; } = "";
         public double Start { get; set; }
@@ -310,7 +312,8 @@ namespace Quiddre
         public KeyTrack Keys { get; set; }
 
         [JsonIgnore] public double End => Start + Duration;
-        [JsonIgnore] public bool HasVisual => Kind == ClipKind.Video || Kind == ClipKind.Image || Kind == ClipKind.Text;
+        [JsonIgnore] public bool HasVisual => Kind == ClipKind.Video || Kind == ClipKind.Image || Kind == ClipKind.Text
+                                            || Kind == ClipKind.Sequence;
 
         /// <summary>老工程反序列化后 Color/Transition 可能是 null，所有读写都走这里。</summary>
         public ColorSpec ColorOr() => Color ??= new ColorSpec();
@@ -327,7 +330,7 @@ namespace Quiddre
 
         public Clip Clone() => new Clip
         {
-            Id = Guid.NewGuid().ToString("N"), MaterialId = MaterialId, Kind = Kind, Name = Name,
+            Id = Guid.NewGuid().ToString("N"), MaterialId = MaterialId, SeqId = SeqId, Kind = Kind, Name = Name,
             Start = Start, In = In, Duration = Duration, Speed = Speed, Volume = Volume, Muted = Muted,
             Opacity = Opacity, X = X, Y = Y, Scale = Scale, Rotation = Rotation, FadeIn = FadeIn, FadeOut = FadeOut,
             AudioFadeIn = AudioFadeIn, AudioFadeOut = AudioFadeOut,
