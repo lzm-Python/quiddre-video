@@ -121,9 +121,10 @@ namespace Quiddre
         }
 
         public static RenderPlan Build(ProjectContext ctx, double t0, double t1, int outW, int outH,
-            bool preview, string outputPath, string workDir, bool still = false, ExportOptions opt = null)
+            bool preview, string outputPath, string workDir, bool still = false, ExportOptions opt = null,
+            TimelineDoc useDoc = null)
         {
-            var doc = ctx.Timeline;
+            var doc = useDoc ?? ctx.Timeline;
             var plan = new RenderPlan { Duration = Math.Max(0.05, t1 - t0) };
             var args = plan.Args;
             var filters = new List<string>();
@@ -151,7 +152,10 @@ namespace Quiddre
                             textClips.Add((clip, vs, ve, myLayer));
                         continue;
                     }
-                    var mat = ctx.FindMaterial(clip.MaterialId);
+                    // 复合片段（嵌套时间线）：已经渲成中间文件的当普通素材用，没渲好这一帧就跳过
+                    MediaItem mat = null;
+                    if (clip.Kind == ClipKind.Sequence) mat = SeqRenderer.Virtual(ctx, clip);
+                    else mat = ctx.FindMaterial(clip.MaterialId);
                     if (mat == null || !File.Exists(mat.Path)) continue;
                     var srcPath = mat.Path;
                     var srcIn = clip.In;
@@ -194,7 +198,8 @@ namespace Quiddre
             foreach (var vc in videoClips.OrderBy(v => v.layer).ThenBy(v => v.clip.Start))
             {
                 var clip = vc.clip;
-                var mat = ctx.FindMaterial(clip.MaterialId);
+                var mat = clip.Kind == ClipKind.Sequence ? SeqRenderer.Virtual(ctx, clip) : ctx.FindMaterial(clip.MaterialId);
+                if (mat == null) continue;
                 var mw = mat.Width > 0 ? mat.Width : outW;
                 var mh = mat.Height > 0 ? mat.Height : outH;
                 var fit = Math.Min((double)outW / mw, (double)outH / mh) * Math.Max(0.01, clip.Scale);
