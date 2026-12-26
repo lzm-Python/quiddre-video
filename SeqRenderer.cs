@@ -114,6 +114,40 @@ namespace Quiddre
         }
 
         /// <summary>
+        /// 拖左边缘：往右就是裁掉开头（入点前移，速度不变），往左想接回更多前面内容。
+        /// 入点已经到 0、还想再往左，就没有内容可接了——以前这里被钳死在入点 0，
+        /// 拖不动，确切的说是「时间线这一段的开头空不出来」。现在改成降速补齐：
+        /// 把片段原本用到的那段内容（从子文件 0 到原来的末端）按比例拉慢，铺满这一段。
+        /// 只保留用户本来用着的内容区间，不会把没用到的子文件尾部也拉进来。
+        /// </summary>
+        public static bool StretchLeft(ProjectContext ctx, Clip clip, double newStart,
+            double origStart, double origDuration, double origIn, double origSpeed)
+        {
+            if (clip?.Kind != ClipKind.Sequence || string.IsNullOrWhiteSpace(clip.SeqId)) return false;
+            var len = Length(ctx, clip.SeqId);
+            if (len < 0.05) return false;
+            var sp = Math.Max(0.05, origSpeed);
+            var end = origStart + origDuration;
+            var d = Math.Max(0.05, end - Math.Max(0, newStart));
+            var contentEnd = Math.Max(0.05, Math.Min(len, origIn + origDuration * sp));
+            var needIn = origIn + (newStart - origStart) * sp;
+
+            clip.Start = Math.Max(0, newStart);
+            clip.Duration = d;
+            if (needIn >= 0)
+            {
+                // 内容够用，只把入点往前挪
+                clip.In = Math.Min(needIn, contentEnd);
+                clip.Speed = sp;
+                return true;
+            }
+            // 入点不够：从子文件 0 起算，把已用区间拉慢铺满
+            clip.In = 0;
+            clip.Speed = Math.Max(0.05, Math.Min(20, contentEnd / d));
+            return true;
+        }
+
+        /// <summary>
         /// 把复合片段拉到指定占用时长：内容按比例变速，整条子时间线始终铺满这一段。
         /// 以前拖右边缘只改 Duration、Speed 不动，拖长就读过子文件末尾（画面定格再黑尾），
         /// 拖短就把后半段直接截掉。现在拖长变慢、拖短变快，画面完整。
