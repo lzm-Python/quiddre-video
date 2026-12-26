@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.4.2**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.4.3**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.4.2-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.4.2-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.4.2-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.4.2-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.4.2-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.4.2-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.4.2-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.20 MB |
-| `QuiddreVideo-2.4.2-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
+| `QuiddreVideo-2.4.3-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.4.3-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.4.3-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.4.3-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.4.3-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.4.3-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.4.3-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
+| `QuiddreVideo-2.4.3-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -236,6 +236,13 @@ QuiddreVideo.exe --selftest
 - 32 位包内置 32 位 ffmpeg，包体比 64 位大（约 34MB 对 19MB）：32 位 ffmpeg 本身就被 UPX 压不动
 
 ## 更新记录
+
+**2.4.3**
+- 改：复合片段在主时间线拖右边缘不再是「裁剪」，而是按比例变速——拖长变慢、拖短变快，整条子时间线始终铺满这一段。以前拖长会读过子文件末尾（画面定格之后黑尾），拖短直接把后半段截掉。实测 4 秒两色复合片段拖到 8 秒得 0.5 倍速、t=3 仍是绿、t=6 与 t=7.6 都是红（不再黑尾）；拖到 2 秒得 2 倍速、t=1.5 与 t=1.9 都是红（修复前 t=1.9 还是绿）
+- 修：拖边缘变速按「剩余内容」算，先用左边缘裁过开头的不会被清零。in=1、剩 3 秒的复合片段拖到 4 秒得 0.75 倍速（不是 1 倍），开头接的仍是裁剩下的那段
+- 加：`/api/clip/stretch`（`{id, duration}`）——拖右边缘时用它，服务端按子时间线长度算速度，网页版不用知道子时间线有多长；桌面版直接走同一套 `SeqRenderer.StretchTo`
+- 改：`QuiddreVideo\README.md` 收敛成工程内的编译入口与文件索引，说明/下载/更新记录统一以仓库根 README 为准。它此前还停在 2.0.1，写着「不支持关键帧动画、蒙版、曲线变速、多时间线嵌套」，跟现在的功能完全对不上
+- 说明：想截取复合片段的一段内容，拖左边缘（改入点）；想改整体播放快慢，拖右边缘（变速）
 
 **2.4.2**
 - 修：拆开复合片段的时间对齐。以前只给片段起点加一个偏移，复合片段要是被加速过、或往前挪过入点，拆回来就是错位的。现在按「主时间线时刻 → 子文件时刻」换算：起点 = Start + (子时刻 − In) / Speed，时长按 Speed 折算，被裁掉的头部摊到素材入点上，落在读取范围外的那部分不再铺回（实测 2 倍速的两色复合片段拆开：两段各 1 秒、speed 都是 2，t=0.5 仍是绿、t=1.5 仍是红，与拆之前逐点一致）
