@@ -115,6 +115,20 @@ namespace Quiddre
             if (toSeg < 0 || toSeg > n) toSeg = n;
             fromSeg = Math.Max(0, Math.Min(n, fromSeg));
 
+            // 复合片段得先有自己的中间文件，不然渲段时它会被当成缺失素材跳过（画面变黑）
+            var seqs = ctx.Timeline?.Tracks?.SelectMany(t => t.Clips)
+                .Where(c => c.Kind == ClipKind.Sequence && !string.IsNullOrWhiteSpace(c.SeqId))
+                .Select(c => c.SeqId).Distinct().ToList() ?? new List<string>();
+            if (seqs.Count > 0)
+            {
+                foreach (var sid in seqs)
+                {
+                    if (ct.IsCancellationRequested) return false;
+                    if (SeqRenderer.Existing(ctx, sid) == null)
+                        await SeqRenderer.Ensure(ctx, sid, ct).ConfigureAwait(false);
+                }
+            }
+
             var todo = new List<int>();
             for (int i = fromSeg; i < toSeg; i++)
             {
