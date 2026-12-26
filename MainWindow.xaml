@@ -34,6 +34,10 @@
                     <Button x:Name="BtnOpen" Style="{StaticResource ToolBtn}" Content="打开项目" Click="OnOpenProject"/>
                     <Button x:Name="BtnPack" Style="{StaticResource ToolBtn}" Content="存成单文件" Click="OnPackArchive" ToolTip="打包成一个 .qvd，素材一起装进去，双击就能打开"/>
                     <Button x:Name="BtnImport" Style="{StaticResource ToolBtn}" Content="导入素材" Click="OnImport"/>
+                    <Button x:Name="BtnSeq" Style="{StaticResource ToolBtn}" Content="复合片段" Click="OnSeqMenu"
+                            ToolTip="把选中的片段（含挂在它下面的字幕、贴图）打包成一条子时间线；双击复合片段进入编辑"/>
+                    <Button x:Name="BtnCrumb" Style="{StaticResource ToolBtn}" Content="" Click="OnSeqBack"
+                            Visibility="Collapsed" ToolTip="点一下回到上一级时间线"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                     <Button x:Name="BtnUndo" Style="{StaticResource ToolBtn}" Content="撤销" Click="OnUndo"/>
