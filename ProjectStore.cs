@@ -15,6 +15,16 @@ namespace Quiddre
         public TimelineDoc Timeline { get; set; }
         public List<MediaItem> Materials { get; set; } = new List<MediaItem>();
 
+        /// <summary>主时间线的固定 id。子时间线（复合片段）各占 timelines/&lt;id&gt;.json。</summary>
+        public const string MainTimelineId = "timeline-01";
+        /// <summary>当前正在编辑的时间线 id；进入复合片段时指向子时间线。</summary>
+        public string CurrentTimelineId { get; set; } = MainTimelineId;
+        /// <summary>从主时间线进到子时间线走过的路径，用来做面包屑与「返回上一级」。</summary>
+        public List<string> SeqStack { get; } = new List<string>();
+        /// <summary>子时间线的显示名缓存（id → 名字），面包屑与片段名都靠它。</summary>
+        public Dictionary<string, string> SeqNames { get; set; } = new Dictionary<string, string>();
+        public string SeqDir => Path.Combine(Root, "timelines");
+
         public string ProjectFile => Path.Combine(Root, "project.json");
         public string TimelineFile => Path.Combine(Root, "timelines", "timeline-01.json");
         public string MaterialsFile => Path.Combine(Root, "materials", "materials.json");
@@ -103,6 +113,14 @@ namespace Quiddre
             Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
         };
 
+        /// <summary>主时间线的 Id 固定；历史工程里是随机 id 的要纠正回来，否则会被另存成 timelines/&lt;乱码&gt;.json。</summary>
+        static void PinMainId(ProjectContext ctx)
+        {
+            if (ctx?.Timeline == null) return;
+            if (string.IsNullOrWhiteSpace(ctx.CurrentTimelineId)) ctx.CurrentTimelineId = MainTimelineId;
+            ctx.Timeline.Id = MainTimelineId;
+        }
+
         public static ProjectContext Create(string root, string name, int w, int h, double fps)
         {
             Directory.CreateDirectory(root);
@@ -113,6 +131,7 @@ namespace Quiddre
                 Timeline = TimelineDoc.CreateDefault()
             };
             ctx.Timeline.Width = w; ctx.Timeline.Height = h; ctx.Timeline.Fps = fps;
+            PinMainId(ctx);
             ctx.EnsureDirs();
             ctx.Save();
             return ctx;
@@ -129,10 +148,68 @@ namespace Quiddre
             var ctx = new ProjectContext { Root = root };
             ctx.Project = JsonSerializer.Deserialize<ProjectDoc>(File.ReadAllText(Path.Combine(root, "project.json")), JsonOpts);
             ctx.Timeline = JsonSerializer.Deserialize<TimelineDoc>(File.ReadAllText(Path.Combine(root, "timelines", "timeline-01.json")), JsonOpts);
+            var names = Path.Combine(root, "timelines", "_seqnames.json");
+            if (File.Exists(names))
+            {
+                try { ctx.SeqNames = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(names), JsonOpts) ?? new Dictionary<string, string>(); }
+                catch { }
+            }
             var mf = Path.Combine(root, "materials", "materials.json");
             if (File.Exists(mf)) ctx.Materials = JsonSerializer.Deserialize<List<MediaItem>>(File.ReadAllText(mf), JsonOpts) ?? new List<MediaItem>();
+            PinMainId(ctx);
             ctx.EnsureDirs();
             return ctx;
+        }
+
+        public string TimelineFileFor(string id)
+            => Path.Combine(SeqDir, (string.IsNullOrWhiteSpace(id) ? MainTimelineId : id) + ".json");
+
+        /// <summary>读一条时间线：主时间线读 TimelineFile，子时间线读 timelines/&lt;id&gt;.json。</summary>
+        public TimelineDoc LoadTimeline(string id)
+        {
+            var f = id == MainTimelineId ? TimelineFile : TimelineFileFor(id);
+            if (!File.Exists(f)) return null;
+            try
+            {
+                return JsonSerializer.Deserialize<TimelineDoc>(File.ReadAllText(f), JsonOpts);
+            }
+            catch { return null; }
+        }
+
+        public void SaveTimeline(TimelineDoc doc)
+        {
+            if (doc == null) return;
+            Directory.CreateDirectory(SeqDir);
+            File.WriteAllText(TimelineFileFor(doc.Id), JsonSerializer.Serialize(doc, JsonOpts));
+        }
+
+        /// <summary>可以把当前画布切到某条子时间线里编辑。</summary>
+        public TimelineDoc EnterSeq(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id) || id == MainTimelineId) return Timeline;
+            var doc = LoadTimeline(id);
+            if (doc == null) return null;
+            // 先把当前这条存回去，用户在子时间线里改完再回来时数据是全的
+            SaveTimeline(Timeline);
+            SeqStack.Add(CurrentTimelineId);
+            CurrentTimelineId = id;
+            Timeline = doc;
+            return doc;
+        }
+
+        /// <summary>回到上一级；到主时间线为止。</summary>
+        public TimelineDoc LeaveSeq()
+        {
+            if (SeqStack.Count == 0) return Timeline;
+            SaveTimeline(Timeline);
+            var back = SeqStack[SeqStack.Count - 1];
+            SeqStack.RemoveAt(SeqStack.Count - 1);
+            var doc = back == MainTimelineId ? LoadTimeline(MainTimelineId) : LoadTimeline(back);
+            if (doc == null) return null;
+            CurrentTimelineId = back;
+            Timeline = doc;
+            SeqNames[Timeline.Id] = Timeline.Name;
+            return doc;
         }
 
         public void Save()
@@ -141,7 +218,17 @@ namespace Quiddre
             Project.Updated = DateTime.Now.ToString("s");
             Project.Width = Timeline.Width; Project.Height = Timeline.Height; Project.Fps = Timeline.Fps;
             File.WriteAllText(ProjectFile, JsonSerializer.Serialize(Project, JsonOpts));
-            File.WriteAllText(TimelineFile, JsonSerializer.Serialize(Timeline, JsonOpts));
+            if (CurrentTimelineId == MainTimelineId)
+            {
+                File.WriteAllText(TimelineFile, JsonSerializer.Serialize(Timeline, JsonOpts));
+            }
+            else
+            {
+                // 当前开的是子时间线：它写自己那份，主时间线仍然从盘上那份原样保留
+                SaveTimeline(Timeline);
+            }
+            if (SeqNames.Count > 0)
+                File.WriteAllText(Path.Combine(Root, "timelines", "_seqnames.json"), JsonSerializer.Serialize(SeqNames, JsonOpts));
             File.WriteAllText(MaterialsFile, JsonSerializer.Serialize(Materials, JsonOpts));
             FlushArchive(false);
         }
