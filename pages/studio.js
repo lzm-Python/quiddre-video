@@ -261,7 +261,13 @@ function startClipDrag(e, el) {
       let ns = Math.max(0, snap(sc.start + dx));
       let ndur = sc.duration - (ns - sc.start);
       if (ndur < 0.1) { ns = sc.start + sc.duration - 0.1; ndur = 0.1; }
-      clip.start = r2(ns); clip.duration = r2(ndur); clip.in = r2(sc.in + (ns - sc.start));
+      clip.start = r2(ns); clip.duration = r2(ndur);
+      if (clip.kind === 4) {
+        // 复合片段：先按入点前移预览；入点不够时由服务端在松手后统一降速补齐
+        clip.in = r2(Math.max(0, sc.in + (ns - sc.start) * (sc.speed || 1)));
+      } else {
+        clip.in = r2(sc.in + (ns - sc.start));
+      }
     } else if (isRight) {
       clip.duration = Math.max(0.1, r2(snap(sc.duration + dx)));
     } else {
@@ -285,6 +291,19 @@ function startClipDrag(e, el) {
         const r = await api('/api/clip/stretch', { id: clip.id, duration: clip.duration });
         S.tl = r.state.timeline; renderTL(); renderProps(); saveSoon(); invalidatePreview();
         toast('复合片段已按 ' + r.speed.toFixed(2) + ' 倍速铺满 ' + r.duration.toFixed(2) + ' 秒', 2200);
+        return;
+      }
+      // 复合片段拖左边缘：往左越过入点时服务端会降速补齐，按原始值重算
+      if (isLeft && clip.kind === 4) {
+        const r = await api('/api/clip/stretch-left', {
+          id: clip.id, start: clip.start,
+          origStart: sc.start, origDuration: sc.duration,
+          origIn: sc.in, origSpeed: sc.speed || 1
+        });
+        S.tl = r.state.timeline; renderTL(); renderProps(); saveSoon(); invalidatePreview();
+        if (Math.abs(r.speed - (sc.speed || 1)) > 0.005) {
+          toast('入点已经到子时间线开头，整段按 ' + r.speed.toFixed(2) + ' 倍速铺满 ' + r.duration.toFixed(2) + ' 秒', 2400);
+        }
         return;
       }
       const r = await api('/api/clip/set', { trackId, clip });
