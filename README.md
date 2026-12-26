@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.4.3**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.4.4**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.4.3-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.4.3-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.4.3-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.4.3-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.4.3-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.4.3-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.4.3-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
-| `QuiddreVideo-2.4.3-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
+| `QuiddreVideo-2.4.4-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.4.4-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.4.4-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.4.4-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.4.4-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.4.4-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.4.4-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
+| `QuiddreVideo-2.4.4-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -237,6 +237,11 @@ QuiddreVideo.exe --selftest
 
 ## 更新记录
 
+**2.4.4**
+- 加：复制复合片段得到的是独立副本。以前复制只是把同一个子时间线再引用一遍，改副本等于改原件；现在整棵树深拷贝（新 id、名字加「副本」，里面还嵌套的复合片段也换新 id），实测复制后在原件里把红片段亮度调到 0.6，原件 t=2 变成 250,170,170，副本 t=6 仍是 249,0,0；两层嵌套复制后子时间线从 2 条变 4 条、副本内层 id 与原内层不同
+- 加：删掉复合片段顺手回收没人用的子时间线与中间 mp4。按主时间线逐层收集还在被引用的 id，其余 `timelines/*.json` 与 `cache/seq/*.mp4` 清掉，接口返回 `gc` 数量，桌面版状态栏提示「顺带回收 N 条没人用的子时间线」。实测删两个复合片段各回收 1 条，子时间线与中间文件都归零
+- 修：语音转字幕接口一直是空响应。它把转写丢进后台线程、等跑完再写响应，可连接在请求分发返回时就被关掉了，网页版点了转字幕等半天什么也拿不到。改成同步执行，慢就慢在连接上，至少能拿到结果或一句能看懂的错误
+- 加：轻量版点语音转字幕会给一句中文说明，不再甩 `Native Library not found` 这类原始异常——轻量版本来就不带 Whisper 的 native 运行库，完整版报这个错多半是模型文件不完整
 **2.4.3**
 - 改：复合片段在主时间线拖右边缘不再是「裁剪」，而是按比例变速——拖长变慢、拖短变快，整条子时间线始终铺满这一段。以前拖长会读过子文件末尾（画面定格之后黑尾），拖短直接把后半段截掉。实测 4 秒两色复合片段拖到 8 秒得 0.5 倍速、t=3 仍是绿、t=6 与 t=7.6 都是红（不再黑尾）；拖到 2 秒得 2 倍速、t=1.5 与 t=1.9 都是红（修复前 t=1.9 还是绿）
 - 修：拖边缘变速按「剩余内容」算，先用左边缘裁过开头的不会被清零。in=1、剩 3 秒的复合片段拖到 4 秒得 0.75 倍速（不是 1 倍），开头接的仍是裁剩下的那段
