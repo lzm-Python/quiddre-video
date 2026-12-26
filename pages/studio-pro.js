@@ -408,6 +408,10 @@ const CMDS = [
   { t: '切换深色/浅色', g: '界面', k: '主题 theme 深浅', fn: () => { const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; window.qvTheme && window.qvTheme(t, true); } },
   { t: '打开工程', g: '工程', k: '打开 open', fn: () => $p('#btnOpen').click() },
   { t: '新建工程', g: '工程', k: '新建 new', fn: () => $p('#btnNew').click() },
+  { t: '把选中片段打包成复合片段', g: '复合', k: '复合 嵌套 子时间线 sequence 打包 nest', fn: seqPackSel },
+  { t: '进入选中复合片段编辑', g: '复合', k: '复合 进入 子时间线 编辑 nest enter', fn: () => seqEnterClip(sel()) },
+  { t: '拆开选中复合片段', g: '复合', k: '复合 拆开 解散 unpack', fn: seqUnpack },
+  { t: '返回上一级时间线', g: '复合', k: '复合 返回 上级 面包屑 back', fn: seqBack },
   { t: '当前片段加「模糊」', g: '效果', k: '效果 模糊 blur', fn: () => addEffectToSel('blur') },
   { t: '当前片段加「老电影」', g: '效果', k: '效果 老电影 oldfilm', fn: () => addEffectToSel('oldfilm') },
   { t: '给选中素材生成代理', g: '素材', k: '代理 proxy 卡', fn: () => buildProxyForSel() }
@@ -1257,3 +1261,123 @@ async function onExtraChange(e) {
 mountExtra();
 if (document.readyState !== 'loading') setTimeout(() => { mountExtra(); paintExtra(); }, 0);
 else document.addEventListener('DOMContentLoaded', () => { mountExtra(); paintExtra(); });
+
+/* ───────── 2.4.0 复合片段（多时间线嵌套） ─────────
+   子时间线在后台整条渲成中间 mp4，主时间线里它就是一个普通片段；
+   双击进去改，点面包屑回来，中间文件按内容哈希自动换新。 */
+S.seqInfo = { currentTimelineId: 'timeline-01', depth: 0, breadcrumb: [] };
+
+function rememberSeq(st) {
+  if (!st || !st.currentTimelineId) return;
+  S.seqInfo = { currentTimelineId: st.currentTimelineId, depth: st.depth || 0, breadcrumb: st.breadcrumb || [] };
+}
+
+function paintSeqBar() {
+  const crumb = $p('#seqCrumb'), back = $p('#btnSeqBack');
+  if (!crumb || !back) return;
+  const info = S.seqInfo || {};
+  const nested = info.currentTimelineId && info.currentTimelineId !== 'timeline-01';
+  if (!nested) { crumb.style.display = 'none'; back.style.display = 'none'; return; }
+  crumb.textContent = (info.breadcrumb || []).map(b => b.name || b.id).join('  /  ');
+  crumb.style.display = '';
+  back.style.display = '';
+}
+
+function decorateSeq() {
+  $$p('#tracks .clip').forEach(el => {
+    let c = null;
+    try { c = findClip(el.dataset.id); } catch (e) { }
+    el.classList.toggle('seqc', !!(c && c.kind === 4));
+  });
+}
+
+async function refreshSeqBar() {
+  try { rememberSeq(await api('/api/state')); } catch (e) { }
+  paintSeqBar();
+  decorateSeq();
+}
+
+async function seqPackSel() {
+  const c = sel();
+  if (!c) { toast('先在时间线上选中一个片段'); return; }
+  if (c.kind === 3) { toast('文字片段不能单独打包，选它下面那条视频'); return; }
+  const ids = [c.id];
+  const all = (S.tl.tracks || []).reduce((a, t) => a.concat(t.clips || []), []);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const x of all) {
+      if (x.parentId && ids.indexOf(x.parentId) >= 0 && ids.indexOf(x.id) < 0) { ids.push(x.id); grew = true; }
+    }
+  }
+  const r = await api('/api/seq/pack', { clipIds: ids });
+  if (r.state) { setState(r.state); rememberSeq(r.state); }
+  paintSeqBar(); decorateSeq();
+  invalidatePreview();
+  toast('已打包成复合片段，子时间线正在后台渲', 3000);
+  try { await api('/api/seq/render', { id: r.seqId }); } catch (e) { }
+}
+
+async function seqEnterClip(c) {
+  if (!c || c.kind !== 4 || !c.seqId) { toast('选中的不是复合片段'); return; }
+  const st = await api('/api/seq/open', { id: c.id });
+  setState(st); rememberSeq(st);
+  paintSeqBar(); decorateSeq();
+  invalidatePreview();
+  toast('已进入「' + ((st.timeline && st.timeline.name) || '复合片段') + '」，双击别的复合片段还能再往里走', 3200);
+}
+
+async function seqUnpack() {
+  const c = sel();
+  if (!c || c.kind !== 4) { toast('选中的不是复合片段'); return; }
+  const r = await api('/api/seq/unpack', { id: c.id });
+  if (r.state) { setState(r.state); rememberSeq(r.state); }
+  paintSeqBar(); decorateSeq();
+  invalidatePreview();
+  toast('已拆开，铺回 ' + (r.count || 0) + ' 个片段', 2600);
+}
+
+async function seqBack() {
+  if (!S.seqInfo || S.seqInfo.currentTimelineId === 'timeline-01') { toast('已经在主时间线'); return; }
+  const st = await api('/api/seq/back', {});
+  setState(st); rememberSeq(st);
+  paintSeqBar(); decorateSeq();
+  invalidatePreview();
+  toast('已返回上一级，子时间线正在按新内容重渲', 3000);
+  try { await api('/api/seq/render', {}); } catch (e) { }
+}
+
+(function bindSeqUI() {
+  const btn = $p('#btnSeq');
+  if (btn) btn.onclick = () => {
+    openModal('复合片段',
+      '<div style="line-height:1.8;color:var(--dim, #a8a8b4)">把选中的片段（连挂在它下面的字幕、贴图）打包成一条子时间线，主时间线里它就变成一个片段。<br>双击这个片段可以进去再改，改完点面包屑回来，最多套三层。</div>',
+      [
+        { t: '打包选中片段', cls: 'btn gold', fn: seqPackSel },
+        { t: '进入选中复合片段', fn: () => seqEnterClip(sel()) },
+        { t: '拆开选中复合片段', fn: seqUnpack },
+        { t: '返回上一级', fn: seqBack }
+      ]);
+  };
+  const back = $p('#btnSeqBack');
+  if (back) back.onclick = () => { seqBack().catch(e => toast(e.message)); };
+  const crumb = $p('#seqCrumb');
+  if (crumb) crumb.onclick = () => { seqBack().catch(e => toast(e.message)); };
+  const tracks = $p('#tracks');
+  if (tracks) {
+    tracks.addEventListener('dblclick', e => {
+      const el = e.target && e.target.closest ? e.target.closest('.clip') : null;
+      if (!el) return;
+      let c = null;
+      try { c = findClip(el.dataset.id); } catch (err) { }
+      if (c && c.kind === 4) {
+        e.preventDefault(); e.stopPropagation();
+        seqEnterClip(c).catch(err => toast(err.message));
+      }
+    }, true);
+    new MutationObserver(() => decorateSeq()).observe(tracks, { childList: true, subtree: true });
+  }
+  const open = $p('#btnOpen');
+  if (open) open.addEventListener('click', () => setTimeout(refreshSeqBar, 1600));
+  setTimeout(refreshSeqBar, 800);
+})();
