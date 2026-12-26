@@ -78,7 +78,7 @@ namespace Quiddre
     /// </summary>
     public static class ApiServer
     {
-        public const string Version = "2.4.1";
+        public const string Version = "2.4.2";
 
         static int _port = 18923;
         /// <summary>启动参数 --port 用；跨平台命令行入口在设置端口前调用。</summary>
