@@ -212,3 +212,11 @@ html[data-theme="light"] #cmdMask { background: rgba(58, 48, 30, .22); }
 #pExtra select{flex:1;min-width:0;height:24px;border:1px solid var(--line);border-radius:7px;background:var(--input);color:var(--text);font-size:12px;padding:0 6px}
 #pExtra input[type=color]{width:34px;height:22px;padding:0;border:1px solid var(--line);border-radius:6px;background:transparent;cursor:pointer}
 .xhint{font-size:11px;color:var(--dim2);line-height:1.5;margin-top:6px}
+
+/* ── 2.4.0 复合片段：时间线上用紫色区分，跟普通素材一眼看得出 ── */
+#tracks .clip.seqc { background: linear-gradient(180deg, #4a2f6e, #37244f); }
+#tracks .clip.seqc .cn::before { content: "◆ "; color: #b388ff; }
+#seqCrumb {
+  cursor: pointer; color: var(--fg, #e8e8ee); font-size: 11px; padding: 0 8px;
+  max-width: 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
