@@ -52,6 +52,7 @@ namespace Quiddre
         public event Action Changed;
         public event Action<string> Status;
         public event Action<MediaItem, double> MediaDropped;
+        public event Action<Clip> SeqOpenRequested;
 
         const double HeaderW = 78;
         const double RulerH = 26;
@@ -171,6 +172,7 @@ namespace Quiddre
         {
             Color fill = clip.Kind == ClipKind.Audio ? Color.FromRgb(0x1E, 0x4D, 0x38)
                 : clip.Kind == ClipKind.Text ? Color.FromRgb(0x4A, 0x3E, 0x18)
+                : clip.Kind == ClipKind.Sequence ? Color.FromRgb(0x45, 0x2B, 0x66)
                 : Color.FromRgb(0x22, 0x36, 0x63);
             var brush = new SolidColorBrush(fill);
             var border = sel ? new Pen(new SolidColorBrush(Color.FromRgb(0xF2, 0xC9, 0x5C)), 2)
@@ -193,7 +195,9 @@ namespace Quiddre
 
             if (w > 30)
             {
-                var name = clip.Kind == ClipKind.Text ? (clip.Text?.Content ?? "文字") : clip.Name;
+                var name = clip.Kind == ClipKind.Text ? (clip.Text?.Content ?? "文字")
+                    : clip.Kind == ClipKind.Sequence ? "◆ " + (string.IsNullOrWhiteSpace(clip.Name) ? "复合片段" : clip.Name)
+                    : clip.Name;
                 if (string.IsNullOrWhiteSpace(name)) name = clip.Kind.ToString();
                 var tf = new Typeface("Microsoft YaHei");
                 var ft = new FormattedText(name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 11,
@@ -302,6 +306,12 @@ namespace Quiddre
             {
                 Selected = clip;
                 SelectionChanged?.Invoke(clip);
+                if (e.ClickCount == 2 && clip.Kind == ClipKind.Sequence && !string.IsNullOrWhiteSpace(clip.SeqId))
+                {
+                    dragging = false;
+                    SeqOpenRequested?.Invoke(clip);
+                    return;
+                }
                 dragClipStart = clip.Start; dragClipIn = clip.In; dragClipDur = clip.Duration;
                 dragOriginTime = time; dragMode = mode; dragging = true; dragTrack = track;
                 CaptureMouse();
