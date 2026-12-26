@@ -161,6 +161,7 @@ namespace Quiddre
                     case "POST /seq/back": SeqBack(client); return true;
                     case "POST /seq/render": SeqRender(client, body); return true;
                     case "POST /seq/unpack": SeqUnpack(client, body); return true;
+                    case "POST /clip/stretch": ClipStretch(client, body); return true;
 
                     case "POST /track/add": TrackAdd(client, body); return true;
                     case "POST /track/delete": TrackDelete(client, body); return true;
@@ -606,6 +607,40 @@ namespace Quiddre
         }
 
         // ───────────── 片段 ─────────────
+
+        /// <summary>
+        /// 改片段占用时长，但不动它的内容起点。复合片段走按比例变速（内容始终铺满），
+        /// 普通片段就是改 Duration——拖右边缘时用它，前端不用知道子时间线有多长。
+        /// </summary>
+        static void ClipStretch(TcpClient client, string body)
+        {
+            var req = Parse<StretchReq>(body);
+            if (string.IsNullOrWhiteSpace(req?.Id)) { ApiServer.Write(client, 400, new { ok = false, error = "缺 id" }); return; }
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var clip = ctx.Timeline.FindClip(req.Id);
+                if (clip == null) { ApiServer.Write(client, 404, new { ok = false, error = "没这个片段" }); return; }
+                var d = Math.Max(0.05, req.Duration);
+                if (clip.Kind == ClipKind.Sequence && SeqRenderer.StretchTo(ctx, clip, d))
+                {
+                    // 变过速了，靠预渲中间文件的曲线变速得作废（复合片段本体没有曲线，这里只是兜底）
+                }
+                else
+                {
+                    clip.Duration = d;
+                }
+                ctx.Timeline.Normalize();
+                Save();
+                ApiServer.Write(client, 200, new
+                {
+                    ok = true,
+                    duration = Math.Round(clip.Duration, 3),
+                    speed = Math.Round(clip.Speed, 3),
+                    state = Snapshot(ctx)
+                });
+            }
+        }
 
         static void ClipSet(TcpClient client, string body)
         {
@@ -2015,6 +2050,7 @@ namespace Quiddre
         public class ImportReq { public string Path { get; set; } public List<string> Paths { get; set; } }
         public class UploadReq { public string Name { get; set; } public string Data { get; set; } }
         public class ClipSetReq { public string TrackId { get; set; } public Clip Clip { get; set; } }
+        public class StretchReq { public string Id { get; set; } public double Duration { get; set; } }
         public class IdReq { public string Id { get; set; } public string MaterialId { get; set; } public List<string> Ids { get; set; } public int Height { get; set; } }
         public class CacheReq { public int Height { get; set; } }
         public class PackReq { public string Path { get; set; } public bool? Embed { get; set; } }
