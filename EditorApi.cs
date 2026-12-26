@@ -162,6 +162,7 @@ namespace Quiddre
                     case "POST /seq/render": SeqRender(client, body); return true;
                     case "POST /seq/unpack": SeqUnpack(client, body); return true;
                     case "POST /clip/stretch": ClipStretch(client, body); return true;
+                case "POST /clip/stretch-left": ClipStretchLeft(client, body); return true;
 
                     case "POST /track/add": TrackAdd(client, body); return true;
                     case "POST /track/delete": TrackDelete(client, body); return true;
@@ -612,6 +613,43 @@ namespace Quiddre
         /// 改片段占用时长，但不动它的内容起点。复合片段走按比例变速（内容始终铺满），
         /// 普通片段就是改 Duration——拖右边缘时用它，前端不用知道子时间线有多长。
         /// </summary>
+        /// <summary>
+        /// 拖复合片段左边缘。往右移就是正常裁开头（入点前移）；往左移想要更多前面内容，
+        /// 入点已经到 0 时改成降速补齐，把原用区间拉慢铺满这一段。
+        /// 前端拖动是连续的，所以原始值（起点/时长/入点/速度）由调用方带上，服务端每次按原始值重算。
+        /// </summary>
+        static void ClipStretchLeft(TcpClient client, string body)
+        {
+            var req = Parse<StretchLeftReq>(body);
+            if (string.IsNullOrWhiteSpace(req?.Id)) { ApiServer.Write(client, 400, new { ok = false, error = "缺 id" }); return; }
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var clip = ctx.Timeline.FindClip(req.Id);
+                if (clip == null) { ApiServer.Write(client, 404, new { ok = false, error = "没这个片段" }); return; }
+                var d0 = req.OrigDuration > 0 ? req.OrigDuration : clip.Duration;
+                var s0 = req.OrigStart >= 0 ? req.OrigStart : clip.Start;
+                if (clip.Kind == ClipKind.Sequence && SeqRenderer.StretchLeft(ctx, clip, Math.Max(0, req.Start), s0, d0, req.OrigIn, req.OrigSpeed))
+                {
+                }
+                else
+                {
+                    clip.Start = Math.Max(0, req.Start);
+                }
+                ctx.Timeline.Normalize();
+                Save();
+                ApiServer.Write(client, 200, new
+                {
+                    ok = true,
+                    start = Math.Round(clip.Start, 3),
+                    duration = Math.Round(clip.Duration, 3),
+                    inPoint = Math.Round(clip.In, 3),
+                    speed = Math.Round(clip.Speed, 3),
+                    state = Snapshot(ctx)
+                });
+            }
+        }
+
         static void ClipStretch(TcpClient client, string body)
         {
             var req = Parse<StretchReq>(body);
@@ -2058,6 +2096,7 @@ namespace Quiddre
         public class UploadReq { public string Name { get; set; } public string Data { get; set; } }
         public class ClipSetReq { public string TrackId { get; set; } public Clip Clip { get; set; } }
         public class StretchReq { public string Id { get; set; } public double Duration { get; set; } }
+        public class StretchLeftReq { public string Id { get; set; } public double Start { get; set; } public double OrigStart { get; set; } public double OrigDuration { get; set; } public double OrigIn { get; set; } public double OrigSpeed { get; set; } }
         public class IdReq { public string Id { get; set; } public string MaterialId { get; set; } public List<string> Ids { get; set; } public int Height { get; set; } }
         public class CacheReq { public int Height { get; set; } }
         public class PackReq { public string Path { get; set; } public bool? Embed { get; set; } }
