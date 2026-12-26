@@ -139,7 +139,21 @@ namespace Quiddre
         public static async Task<List<SubtitleSeg>> TranscribeAsync(string wavPath, string modelPath, Action<string> log, CancellationToken ct)
         {
             var list = new List<SubtitleSeg>();
-            using var factory = WhisperFactory.FromPath(modelPath);
+            WhisperFactory factory;
+            try
+            {
+                factory = WhisperFactory.FromPath(modelPath);
+            }
+            catch (Exception ex)
+            {
+                // 轻量包只带托管壳、不带 Whisper 的 native 运行库，加载必然失败；
+                // 完整版走到这里通常是模型文件坏了。两种情况都给一句能看懂的话，不甩原始异常。
+                throw new InvalidOperationException(
+                    "语音识别没跑起来：" + ex.Message +
+                    "\n轻量版不带 Whisper 的 native 运行库（runtimes 目录），语音转字幕要用完整版；" +
+                    "完整版报这个错，多半是模型文件不完整，删掉重新下载一次。", ex);
+            }
+            using var owned = factory;
             var builder = factory.CreateBuilder().WithLanguage("zh")
                 .WithThreads(Math.Max(2, Environment.ProcessorCount - 1));
             using var processor = builder.Build();
