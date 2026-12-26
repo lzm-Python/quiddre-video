@@ -131,6 +131,106 @@ namespace Quiddre
             return true;
         }
 
+        /// <summary>
+        /// 深拷贝一条子时间线（连同它下面所有层的），返回新的 id。
+        /// 复制复合片段时必须用它：以前复制只是把 SeqId 原样带过去，两份引用同一份内容，
+        /// 改其中一个，另一个跟着一起变，看着像"复制失败"。
+        /// </summary>
+        public static string DuplicateTree(ProjectContext ctx, string srcSeqId, int depth = 0)
+        {
+            if (string.IsNullOrWhiteSpace(srcSeqId) || depth > MaxDepth) return null;
+            var src = srcSeqId == (ctx.CurrentTimelineId ?? ProjectContext.MainTimelineId)
+                ? ctx.Timeline
+                : ctx.LoadTimeline(srcSeqId);
+            if (src == null) return null;
+
+            var copy = new TimelineDoc
+            {
+                Id = Guid.NewGuid().ToString("N").Substring(0, 12),
+                Name = (string.IsNullOrWhiteSpace(src.Name) ? "复合片段" : src.Name) + " 副本",
+                Width = src.Width,
+                Height = src.Height,
+                Fps = src.Fps,
+                Background = src.Background,
+            };
+            foreach (var t in src.Tracks)
+            {
+                var nt = new Track { Type = t.Type, Name = t.Name, Muted = t.Muted, Hidden = t.Hidden };
+                foreach (var c in t.Clips)
+                {
+                    var cc = c.Clone();
+                    if (cc.Kind == ClipKind.Sequence && !string.IsNullOrWhiteSpace(cc.SeqId))
+                    {
+                        var child = DuplicateTree(ctx, cc.SeqId, depth + 1);
+                        if (!string.IsNullOrWhiteSpace(child)) cc.SeqId = child;
+                    }
+                    nt.Clips.Add(cc);
+                }
+                copy.Tracks.Add(nt);
+            }
+            copy.Normalize();
+            ctx.SaveTimeline(copy);
+            ctx.SeqNames[copy.Id] = copy.Name;
+            return copy.Id;
+        }
+
+        /// <summary>
+        /// 删掉已经没有任何复合片段引用的子时间线，连同它留在 cache/seq 里的中间 mp4。
+        /// 从主时间线出发按引用走一遍，走不到的都算孤儿。返回删掉的条数。
+        /// </summary>
+        public static int CollectGarbage(ProjectContext ctx)
+        {
+            var live = new HashSet<string>();
+            var queue = new Queue<string>();
+            void Scan(TimelineDoc doc)
+            {
+                if (doc?.Tracks == null) return;
+                foreach (var t in doc.Tracks)
+                    foreach (var c in t.Clips)
+                        if (c.Kind == ClipKind.Sequence && !string.IsNullOrWhiteSpace(c.SeqId) && live.Add(c.SeqId))
+                            queue.Enqueue(c.SeqId);
+            }
+            Scan(ctx.LoadTimeline(ProjectContext.MainTimelineId) ?? ctx.Timeline);
+            while (queue.Count > 0)
+            {
+                var id = queue.Dequeue();
+                Scan(ctx.LoadTimeline(id));
+            }
+
+            var removed = 0;
+            try
+            {
+                foreach (var f in Directory.GetFiles(ctx.SeqDir, "*.json"))
+                {
+                    var id = Path.GetFileNameWithoutExtension(f);
+                    if (string.IsNullOrWhiteSpace(id) || id.StartsWith("_") || id == ProjectContext.MainTimelineId) continue;
+                    if (live.Contains(id)) continue;
+                    try { File.Delete(f); ctx.SeqNames.Remove(id); removed++; } catch { }
+                }
+            }
+            catch { }
+
+            // 中间 mp4 的文件名是 <seqId>_<w>x<h>_<hash>.mp4，按前缀判断
+            try
+            {
+                var seqCache = Path.Combine(ctx.CacheDir, "seq");
+                if (Directory.Exists(seqCache))
+                    foreach (var f in Directory.GetFiles(seqCache, "*.mp4"))
+                    {
+                        var name = Path.GetFileName(f);
+                        var cut = name.IndexOf('_');
+                        if (cut <= 0) continue;
+                        var id = name.Substring(0, cut);
+                        if (live.Contains(id)) continue;
+                        try { File.Delete(f); } catch { }
+                    }
+            }
+            catch { }
+
+            if (removed > 0) ctx.Save();
+            return removed;
+        }
+
         /// <summary>把复合片段包装成一个普通素材，尺寸与时长都取它子时间线的。</summary>
         public static MediaItem Virtual(ProjectContext ctx, Clip clip)
         {
