@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.4.5**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.4.6**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.4.5-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.4.5-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.4.5-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.4.5-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.4.5-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.4.5-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.4.5-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
-| `QuiddreVideo-2.4.5-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
+| `QuiddreVideo-2.4.6-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.4.6-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.4.6-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.4.6-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.4.6-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.4.6-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.4.6-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
+| `QuiddreVideo-2.4.6-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -237,6 +237,11 @@ QuiddreVideo.exe --selftest
 
 ## 更新记录
 
+**2.4.6**
+- 加固：整段平移拖到时间线开头就顶住，时长、入点、速度一律不变。这是有意的——整段的语义是"搬"，不是"从左边缘拉长"，搬长了对不上原来的位置。顶住时状态栏给一句"已经到时间线开头，整段平移时长不变"，不会让人以为拖不动是卡了
+- 加固：所有入口的越界值统一拧回合法区间——负起点归 0、0 时长抬到 0.05 秒、速度钳在 0.05~20 倍、负入点归 0、不透明度钳在 0~1。网页版、桌面版、直接打 API 的脚本都走同一条 `Clip.Sanitize`，负起点和 0 时长写不进工程了（以前只有前端各自钳，服务端是敞开的）
+- 轻量版定型：正式不带 Whisper 的 native 运行库，语音转字幕只走完整版。`/health` 多一个 `whisper` 字段，网页版据此把按钮直接标成"语音转字幕（轻量版不支持）"并置灰，桌面版菜单项同样标明白；硬打接口给 400 加一句"轻量版不带语音识别的 native 运行库，要转字幕请装完整版"
+- 顺手：删掉仓库里历史误建的 `QuiddreVideo/` 重复目录，仓库只保留一套平铺源码
 **2.4.5**
 - 改：复合片段拖左边缘往左越过入点 0 时不再是「拖不动」，改成降速补齐——把片段原本用到的那段内容（从子文件开头到原来的末端）按比例拉慢，铺满这一段。以前入点钳到 0 就顶住了，左边空不出来
 - 例：子时间线 4 秒（前 2 绿后 2 红），片段只用了子 1~3 秒、占主时间线 2~4 秒。往左拖到 0 秒后，内容区间变成子 0~3 秒、速度 0.75 倍铺满 0~4 秒，实测 t=1 绿、t=2 还是绿、t=3.4 已进红（如果拿整条 4 秒硬塞进去，t=2 就该是红了）
