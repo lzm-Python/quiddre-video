@@ -691,8 +691,8 @@ namespace Quiddre
                 if (clip.Kind == ClipKind.Text && clip.Text == null) clip.Text = new TextSpec();
                 if (clip.Color == null) clip.Color = new ColorSpec();
                 if (clip.Transition == null) clip.Transition = new TransitionSpec();
-                clip.Duration = Math.Max(0.05, clip.Duration);
-                clip.Start = Math.Max(0, clip.Start);
+                // 越界值统一走 Clip.Sanitize：负起点、0 时长、20 倍以上的速度一律拧回来
+                clip.Sanitize();
 
                 // 前端整体回传片段时常常不带 keys，这时保留原有关键帧，
                 // 否则用户只是拖一下位置，动画就被抹掉了
@@ -1557,6 +1557,13 @@ namespace Quiddre
             if (m == null) { ApiServer.Write(client, 404, new { ok = false, error = "没找到素材" }); return; }
             // 原先 Task.Run 之后才写响应，可连接在 Route 返回时就被 using 关掉了，
             // 于是这个接口一直空响应：网页版点语音转字幕，等半天什么都不给。改成同步执行。
+            // 2.4.6：先看有没有 Whisper 的 native 运行库（轻量包没有），再看模型在不在。
+            // 顺序反了的话，轻量版没装模型会报"缺少模型"，把人引到错的地方。
+            if (!AiTools.NativeEnginePresent())
+            {
+                ApiServer.Write(client, 400, new { ok = false, error = "轻量版不带语音识别的 native 运行库，要转字幕请装完整版" });
+                return;
+            }
             try
             {
                 var wav = Path.Combine(ctx.TmpDir, "asr_" + m.Id + ".wav");
