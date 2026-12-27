@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.4.6**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.4.7**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.4.6-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.4.6-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.4.6-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.4.6-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.4.6-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.4.6-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.4.6-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
-| `QuiddreVideo-2.4.6-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.23 MB |
+| `QuiddreVideo-2.4.7-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.4.7-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.4.7-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.4.7-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.4.7-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.4.7-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.4.7-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
+| `QuiddreVideo-2.4.7-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.24 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -237,6 +237,11 @@ QuiddreVideo.exe --selftest
 
 ## 更新记录
 
+**2.4.7**
+- 同轨防撞：一条轨道同一时刻只放一个片段。整段平移、拖左边缘、拖右边缘三条路子都会在同轨相邻片段那儿顶住——顶住就是顶住，不是把片段拉长或整段挪走。想叠画面请另开轨道，剪映也是这个规矩。顶住时状态栏/提示说一句"和同轨的片段挨着了"，免得以为拖不动是卡住
+- 服务端兜底：`/api/clip/set`、`/api/clip/stretch`、`/api/clip/stretch-left` 三个入口都按同一套规则钳制（`Track.FitMove` / `FitDurationRight` / `FitStartLeft`），网页版、桌面版、直接打 API 的脚本走同一套。以前全靠前端各自 `Math.max`，服务端敞开，同轨能随便叠上去，叠完就被上面那段盖住，看着像画面突然切了，还不知道怎么修
+- 旧工程不清洗：已经叠着的只报不改。打开工程时状态栏说一句有几处、在哪条轨道几秒处，`GET /api/overlaps` 也能单独查；这些片段仍可照原样挪动，只要不把重叠拖得更大——一打开就把人剪过的位置挪走，比叠着还气人
+- 嵌套看得见：复合片段名字后面直接标"内 4 片 · 2 层"，套了几层不用进去猜。`GET /api/seq/labels` 供网页版取用，桌面版是直接画在片段条上
 **2.4.6**
 - 加固：整段平移拖到时间线开头就顶住，时长、入点、速度一律不变。这是有意的——整段的语义是"搬"，不是"从左边缘拉长"，搬长了对不上原来的位置。顶住时状态栏给一句"已经到时间线开头，整段平移时长不变"，不会让人以为拖不动是卡了
 - 加固：所有入口的越界值统一拧回合法区间——负起点归 0、0 时长抬到 0.05 秒、速度钳在 0.05~20 倍、负入点归 0、不透明度钳在 0~1。网页版、桌面版、直接打 API 的脚本都走同一条 `Clip.Sanitize`，负起点和 0 时长写不进工程了（以前只有前端各自钳，服务端是敞开的）

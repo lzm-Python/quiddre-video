@@ -103,6 +103,75 @@ namespace Quiddre
             return null;
         }
 
+        // 时间线上给复合片段挂的标签：里头装了几个片段、还套着几层。
+        // 缓存带时间戳，拖动时每帧都会调，不能每次都去读盘。
+        static readonly Dictionary<string, (DateTime checkedAt, int clips, int depth)> LabelCache = new Dictionary<string, (DateTime, int, int)>();
+        static readonly object LabelLock = new object();
+
+        /// <summary>
+        /// 复合片段的时间线标签，形如"内 4 片 · 2 层"。空串表示没什么可说的（简单盒子）。
+        /// 目的是让"盒子里还有盒子"这件事在时间线上看得见，别进去才发现里面还套着一层。
+        /// </summary>
+        public static string Label(ProjectContext ctx, Clip clip)
+        {
+            if (ctx == null || clip == null || clip.Kind != ClipKind.Sequence) return "";
+            if (string.IsNullOrWhiteSpace(clip.SeqId)) return "";
+            try
+            {
+                int clips, depth;
+                lock (LabelLock)
+                {
+                    bool fresh = LabelCache.TryGetValue(clip.SeqId, out var c)
+                                 && (DateTime.UtcNow - c.checkedAt).TotalMilliseconds < 300;
+                    if (!fresh)
+                    {
+                        var doc = ctx.LoadTimeline(clip.SeqId);
+                        var d = NestedDepth(ctx, clip.SeqId, 1, new HashSet<string> { clip.SeqId });
+                        c = (DateTime.UtcNow, doc == null ? 0 : doc.Tracks.Sum(t => t.Clips?.Count ?? 0), d);
+                        LabelCache[clip.SeqId] = c;
+                    }
+                    clips = c.clips; depth = c.depth;
+                }
+                if (clips <= 0) return "";
+                return depth > 1 ? $"内 {clips} 片 · {depth} 层" : $"内 {clips} 片";
+            }
+            catch { return ""; }
+        }
+
+        /// <summary>一条子时间线里套了几层（含它自己这一层）。网页版要标签也走这里。</summary>
+        public static int Depth(ProjectContext ctx, string seqId)
+        {
+            if (string.IsNullOrWhiteSpace(seqId)) return 0;
+            return NestedDepth(ctx, seqId, 1, new HashSet<string> { seqId });
+        }
+
+        /// <summary>一条子时间线里套了几层。自己套自己的环直接掐掉，别转圈。</summary>
+        static int NestedDepth(ProjectContext ctx, string seqId, int level, HashSet<string> seen)
+        {
+            if (level > MaxDepth) return level;
+            var doc = ctx.LoadTimeline(seqId);
+            if (doc?.Tracks == null) return level;
+            var inner = doc.Tracks.Where(t => t.Clips != null).SelectMany(t => t.Clips)
+                .Where(c => c != null && c.Kind == ClipKind.Sequence && !string.IsNullOrWhiteSpace(c.SeqId))
+                .Select(c => c.SeqId).Distinct().ToList();
+            var best = level;
+            foreach (var id in inner)
+            {
+                if (!seen.Add(id)) continue;
+                var d = NestedDepth(ctx, id, level + 1, seen);
+                if (d > best) best = d;
+                seen.Remove(id);
+            }
+            return best;
+        }
+
+        /// <summary>标签缓存清一下（切换工程、删了子时间线时用）。</summary>
+        public static void ClearLabels()
+        {
+            lock (LabelLock) LabelCache.Clear();
+        }
+
+
         /// <summary>子时间线的时长。拖边缘要按比例折算速度时得知道内容有多长。</summary>
         public static double Length(ProjectContext ctx, string seqId)
         {

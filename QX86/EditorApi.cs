@@ -207,6 +207,10 @@ namespace Quiddre
                     case "GET /audio/beats": AudioBeats(client, query); return true;
                     case "POST /clip/beatcut": BeatCut(client, body); return true;
                     case "GET /text/list": TextList(client); return true;
+
+                    // 2.4.7：同轨重叠诊断与复合片段标签，都只读不改
+                    case "GET /overlaps": Overlaps(client); return true;
+                    case "GET /seq/labels": SeqLabels(client); return true;
                     case "POST /text/set": TextSet(client, body); return true;
                     case "POST /text/ripple": TextRipple(client, body); return true;
                     case "GET /hw": HwEncoders(client); return true;
@@ -618,6 +622,79 @@ namespace Quiddre
         /// 入点已经到 0 时改成降速补齐，把原用区间拉慢铺满这一段。
         /// 前端拖动是连续的，所以原始值（起点/时长/入点/速度）由调用方带上，服务端每次按原始值重算。
         /// </summary>
+        /// <summary>所有子时间线的标签（"内 4 片 · 2 层"），网页版时间线拿它显示在复合片段上。</summary>
+        static void SeqLabels(TcpClient client)
+        {
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var map = new Dictionary<string, string>();
+                var ids = new List<string>();
+                try
+                {
+                    foreach (var f in Directory.GetFiles(ctx.SeqDir, "*.json"))
+                    {
+                        var id = Path.GetFileNameWithoutExtension(f);
+                        if (id.StartsWith("_") || id == ProjectContext.MainTimelineId) continue;
+                        ids.Add(id);
+                    }
+                }
+                catch { }
+                foreach (var id in ids)
+                {
+                    var doc = ctx.LoadTimeline(id);
+                    if (doc?.Tracks == null) continue;
+                    var n = doc.Tracks.Sum(t => t.Clips?.Count ?? 0);
+                    if (n <= 0) continue;
+                    var d = SeqRenderer.Depth(ctx, id);
+                    map[id] = d > 1 ? $"内 {n} 片 · {d} 层" : $"内 {n} 片";
+                }
+                ApiServer.Write(client, 200, new { ok = true, labels = map });
+            }
+        }
+
+        /// <summary>
+        /// 报出工程里已经存在的同轨重叠，主时间线和所有子时间线都扫一遍。只读不改：
+        /// 这些是用户自己剪过的位置，自动拆开比叠着还气人，让他自己决定是挪开还是就这么用。
+        /// </summary>
+        static void Overlaps(TcpClient client)
+        {
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var items = new List<object>();
+                var docs = new List<(string id, TimelineDoc doc)> { (ProjectContext.MainTimelineId, ctx.Timeline) };
+                try
+                {
+                    foreach (var f in Directory.GetFiles(ctx.SeqDir, "*.json"))
+                    {
+                        var id = Path.GetFileNameWithoutExtension(f);
+                        if (id.StartsWith("_") || id == ProjectContext.MainTimelineId || id == ctx.CurrentTimelineId) continue;
+                        var d = ctx.LoadTimeline(id);
+                        if (d != null) docs.Add((id, d));
+                    }
+                }
+                catch { }
+                foreach (var (id, doc) in docs)
+                {
+                    if (doc?.Tracks == null) continue;
+                    foreach (var ov in doc.FindOverlaps())
+                        items.Add(new
+                        {
+                            timeline = id,
+                            timelineName = doc.Name,
+                            trackId = ov.trackId,
+                            track = ov.trackName,
+                            a = new { id = ov.a.Id, name = ov.a.DisplayName(), start = Math.Round(ov.a.Start, 3), end = Math.Round(ov.a.End, 3) },
+                            b = new { id = ov.b.Id, name = ov.b.DisplayName(), start = Math.Round(ov.b.Start, 3), end = Math.Round(ov.b.End, 3) },
+                            from = Math.Round(ov.b.Start, 3),
+                            to = Math.Round(ov.a.End, 3)
+                        });
+                }
+                ApiServer.Write(client, 200, new { ok = true, count = items.Count, items });
+            }
+        }
+
         static void ClipStretchLeft(TcpClient client, string body)
         {
             var req = Parse<StretchLeftReq>(body);
@@ -629,18 +706,24 @@ namespace Quiddre
                 if (clip == null) { ApiServer.Write(client, 404, new { ok = false, error = "没这个片段" }); return; }
                 var d0 = req.OrigDuration > 0 ? req.OrigDuration : clip.Duration;
                 var s0 = req.OrigStart >= 0 ? req.OrigStart : clip.Start;
-                if (clip.Kind == ClipKind.Sequence && SeqRenderer.StretchLeft(ctx, clip, Math.Max(0, req.Start), s0, d0, req.OrigIn, req.OrigSpeed))
+                // 同轨防撞：左边缘往左拉，不能越过左边邻片的末尾
+                var trk = ctx.Timeline.FindTrackOf(clip);
+                bool adj = false;
+                var want = Math.Max(0, req.Start);
+                if (trk != null) want = trk.FitStartLeft(clip, s0, want, out adj);
+                if (clip.Kind == ClipKind.Sequence && SeqRenderer.StretchLeft(ctx, clip, want, s0, d0, req.OrigIn, req.OrigSpeed))
                 {
                 }
                 else
                 {
-                    clip.Start = Math.Max(0, req.Start);
+                    clip.Start = want;
                 }
                 ctx.Timeline.Normalize();
                 Save();
                 ApiServer.Write(client, 200, new
                 {
                     ok = true,
+                    adjusted = adj,
                     start = Math.Round(clip.Start, 3),
                     duration = Math.Round(clip.Duration, 3),
                     inPoint = Math.Round(clip.In, 3),
@@ -660,6 +743,10 @@ namespace Quiddre
                 var clip = ctx.Timeline.FindClip(req.Id);
                 if (clip == null) { ApiServer.Write(client, 404, new { ok = false, error = "没这个片段" }); return; }
                 var d = Math.Max(0.05, req.Duration);
+                // 同轨防撞：右边缘往右拉，不能吃掉右边邻片的开头
+                var trk = ctx.Timeline.FindTrackOf(clip);
+                bool adj = false;
+                if (trk != null) d = trk.FitDurationRight(clip, d, out adj);
                 if (clip.Kind == ClipKind.Sequence && SeqRenderer.StretchTo(ctx, clip, d))
                 {
                     // 变过速了，靠预渲中间文件的曲线变速得作废（复合片段本体没有曲线，这里只是兜底）
@@ -673,6 +760,7 @@ namespace Quiddre
                 ApiServer.Write(client, 200, new
                 {
                     ok = true,
+                    adjusted = adj,
                     duration = Math.Round(clip.Duration, 3),
                     speed = Math.Round(clip.Speed, 3),
                     state = Snapshot(ctx)
@@ -710,14 +798,33 @@ namespace Quiddre
                         : (ctx.Timeline.Tracks.FirstOrDefault(t => t.Type == TrackType.Video) ?? AddTrack(ctx.Timeline, TrackType.Video));
 
                 var oldStart = 0.0;
+                var oldEnd = 0.0;
                 bool hadOld = false;
                 foreach (var t in ctx.Timeline.Tracks)
                 {
                     var old = t.Clips.FirstOrDefault(c => c.Id == clip.Id);
-                    if (old != null) { oldStart = old.Start; hadOld = true; t.Clips.Remove(old); }
+                    if (old != null) { oldStart = old.Start; oldEnd = old.End; hadOld = true; t.Clips.Remove(old); }
                 }
                 var mat = ctx.FindMaterial(clip.MaterialId);
                 if (string.IsNullOrWhiteSpace(clip.Name) && mat != null) clip.Name = mat.Name;
+
+                // 同轨防撞：一条轨道同一时刻只放一个片段，想叠画面就另开轨道。
+                // 网页版拖动、桌面壳拖动、直接调 API 的脚本都走这一条，别在前端各写各的。
+                var drag = (req.Drag ?? "").Trim().ToLowerInvariant();
+                if (drag.Length == 0)
+                    drag = hadOld && Math.Abs(oldStart - clip.Start) < 0.001 ? "right" : "move";
+                bool fitAdj = false;
+                if (drag == "left")
+                {
+                    // 拖左边缘右端是钉住的：起点被邻片顶回来时，时长要跟着缩，不能反把尾巴拉长
+                    clip.Start = target.FitStartLeft(clip, hadOld ? oldStart : clip.Start, clip.Start, out fitAdj);
+                    if (hadOld && fitAdj && oldEnd > clip.Start)
+                        clip.Duration = Math.Round(oldEnd - clip.Start, 3);
+                }
+                else if (drag == "right")
+                    clip.Duration = target.FitDurationRight(clip, clip.Duration, out fitAdj);
+                else
+                    clip.Start = target.FitMove(clip, hadOld ? oldStart : clip.Start, clip.Start, out fitAdj);
 
                 // 父片段挪了位置，挂在它下面的子片段跟着挪同样的距离
                 target.Clips.Add(clip);
@@ -744,7 +851,7 @@ namespace Quiddre
                 }
 
                 Save();
-                ApiServer.Write(client, 200, new { ok = true, timeline = ctx.Timeline, length = ctx.Timeline.Length });
+                ApiServer.Write(client, 200, new { ok = true, adjusted = fitAdj, drag, timeline = ctx.Timeline, length = ctx.Timeline.Length });
             }
         }
 
@@ -2101,7 +2208,9 @@ namespace Quiddre
         public class ThemeReq { public string Theme { get; set; } }
         public class ImportReq { public string Path { get; set; } public List<string> Paths { get; set; } }
         public class UploadReq { public string Name { get; set; } public string Data { get; set; } }
-        public class ClipSetReq { public string TrackId { get; set; } public Clip Clip { get; set; } }
+        /// <summary>Drag 是这一下拖的是哪儿：move 整段、left 左边缘、right 右边缘。
+        /// 空着就按"起点变没变"猜，兼容老前端和脚本。</summary>
+        public class ClipSetReq { public string TrackId { get; set; } public Clip Clip { get; set; } public string Drag { get; set; } }
         public class StretchReq { public string Id { get; set; } public double Duration { get; set; } }
         public class StretchLeftReq { public string Id { get; set; } public double Start { get; set; } public double OrigStart { get; set; } public double OrigDuration { get; set; } public double OrigIn { get; set; } public double OrigSpeed { get; set; } }
         public class IdReq { public string Id { get; set; } public string MaterialId { get; set; } public List<string> Ids { get; set; } public int Height { get; set; } }

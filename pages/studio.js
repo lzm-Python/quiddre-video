@@ -12,7 +12,7 @@ const TRANS = { None:'无', Dissolve:'溶解', SlideLeft:'左滑', SlideUp:'上�
 const BLENDS = [['normal','正常'],['screen','滤色'],['multiply','正片叠底'],['overlay','叠加'],['softlight','柔光'],['difference','差值'],['gray','去色叠']];
 
 const S = {
-  proj: null, tl: null, mats: [], root: '',
+  proj: null, tl: null, mats: [], root: '', seqLabels: {},
   selId: null, t: 0, pps: 80,
   playing: false, previewReady: false, previewJob: null,
   busy: false, autoTimer: null, frameTimer: null
@@ -53,6 +53,34 @@ function applyState(st) {
 async function reload() {
   try { applyState(await api('/api/state')); } catch (e) { toast('连不上内核：' + e.message, 4000); }
   refreshCaps();
+  refreshSeqLabels();
+  checkOverlaps();
+}
+
+/* 复合片段在时间线上的小标签："内 4 片 · 2 层"。层数套深了光看名字看不出里面还有盒子，
+   这里由内核算好一次给过来，前端只管显示。 */
+async function refreshSeqLabels() {
+  try {
+    const r = await api('/api/seq/labels');
+    S.seqLabels = r.labels || {};
+    renderTL();
+  } catch { }
+}
+
+/* 旧工程里已经存在的同轨重叠：只报不修，让用户自己决定挪开还是就这么用。
+   一条轨道同一时刻只放一个片段，重叠处会被上面那段盖住，看着像画面突然切了。 */
+let overlapsWarned = '';
+async function checkOverlaps() {
+  try {
+    const r = await api('/api/overlaps');
+    if (!r.count) { overlapsWarned = ''; return; }
+    const key = r.items.map(x => x.timeline + x.a.id + x.b.id).join('|');
+    if (key === overlapsWarned) return;
+    overlapsWarned = key;
+    const first = r.items[0];
+    const where = first.timelineName === '时间线 01' || !first.timelineName ? first.track : first.timelineName + ' · ' + first.track;
+    toast(`有 ${r.count} 处同轨重叠（先是 ${where} ${first.from.toFixed(2)}s 处），拖动时会顶住，旧的位置不会自动改`, 4200);
+  } catch { }
 }
 
 /* 轻量版只带 Whisper 的托管壳，没有 native 运行库。先问内核要能力表，
@@ -191,7 +219,9 @@ function clipHTML(c, type) {
     const n = Math.max(1, Math.min(14, Math.floor(w / 60)));
     strip = `<div class="thumbstrip">${Array(n).fill(`<div style="background-image:url('/api/thumb?id=${mat.id}')"></div>`).join('')}</div>`;
   }
-  const nm = c.kind === 3 ? (c.text?.content || '文字') : (c.name || mat?.name || '');
+  const nm0 = c.kind === 3 ? (c.text?.content || '文字') : (c.name || mat?.name || '');
+  const tag = c.kind === 4 ? (S.seqLabels?.[c.seqId] || '') : '';
+  const nm = c.kind === 4 ? ('◆ ' + (nm0 || '复合片段') + (tag ? '  ' + tag : '')) : nm0;
   return `<div class="clip ${cls} ${c.id === S.selId ? 'sel' : ''}" data-id="${c.id}"
       style="left:${x}px;width:${w}px" title="${esc(nm)}  ${c.duration.toFixed(2)}s">
     ${strip}
@@ -272,12 +302,20 @@ function startClipDrag(e, el) {
   const sx = e.clientX, st = S.t, sc = { ...clip, color: { ...clip.color }, transition: { ...clip.transition }, text: clip.text ? { ...clip.text } : null };
   let moved = false;
   let hitZero = false;
+  let hitNb = false;
 
   const move = ev => {
     const dx = (ev.clientX - sx) / S.pps;
     if (Math.abs(ev.clientX - sx) > 2) moved = true;
+    // 同轨邻片：一条轨道同一时刻只放一个片段，拖动不能压上去。想叠画面请另开轨道。
+    const laneId = clip._trackId || trackOfClip(sc.id);
+    const tr = S.tl.tracks.find(t => t.id === laneId);
+    const others = tr ? tr.clips.filter(o => o.id !== sc.id && !o.parentId) : [];
     if (isLeft) {
       let ns = Math.max(0, snap(sc.start + dx));
+      const fl = fitLeft(others, sc.start, ns);
+      ns = fl.s;
+      if (fl.hit && !hitNb) { hitNb = true; toast('左边挨着同轨的片段了，再往左会压上去', 2000); }
       let ndur = sc.duration - (ns - sc.start);
       if (ndur < 0.1) { ns = sc.start + sc.duration - 0.1; ndur = 0.1; }
       clip.start = r2(ns); clip.duration = r2(ndur);
@@ -288,12 +326,18 @@ function startClipDrag(e, el) {
         clip.in = r2(sc.in + (ns - sc.start));
       }
     } else if (isRight) {
-      clip.duration = Math.max(0.1, r2(snap(sc.duration + dx)));
+      let nd = Math.max(0.1, r2(snap(sc.duration + dx)));
+      const fr = fitRight(others, sc.start, nd);
+      nd = fr.d;
+      if (fr.hit && !hitNb) { hitNb = true; toast('右边挨着同轨的片段了，拖长到这里为止', 2000); }
+      clip.duration = nd;
     } else {
       // 整段平移：只挪位置，时长和入点不动，拖到时间线开头就顶住（语义是"搬"，不是"拉"）
       const want = snap(sc.start + dx);
-      clip.start = Math.max(0, r2(want));
+      const fm = fitMove(others, sc.start, Math.max(0, r2(want)), sc.duration);
+      clip.start = Math.max(0, fm.s);
       if (want < 0 && !hitZero) { hitZero = true; toast('已经到时间线开头，整段平移时长不变', 2000); }
+      else if (fm.hit && !hitNb) { hitNb = true; toast('和同轨的片段挨着了，一条轨道只放一段，要叠画面请另开轨道', 2200); }
       // 垂直跨轨
       const lane = laneAt(ev.clientY);
       if (lane && lane !== clip._trackId) clip._trackId = lane;
@@ -312,7 +356,8 @@ function startClipDrag(e, el) {
       if (isRight && clip.kind === 4) {
         const r = await api('/api/clip/stretch', { id: clip.id, duration: clip.duration });
         S.tl = r.state.timeline; renderTL(); renderProps(); saveSoon(); invalidatePreview();
-        toast('复合片段已按 ' + r.speed.toFixed(2) + ' 倍速铺满 ' + r.duration.toFixed(2) + ' 秒', 2200);
+        if (r.adjusted) toast('右边同轨还有个片段，长度就顶在这里', 2200);
+        else toast('复合片段已按 ' + r.speed.toFixed(2) + ' 倍速铺满 ' + r.duration.toFixed(2) + ' 秒', 2200);
         return;
       }
       // 复合片段拖左边缘：往左越过入点时服务端会降速补齐，按原始值重算
@@ -323,18 +368,62 @@ function startClipDrag(e, el) {
           origIn: sc.in, origSpeed: sc.speed || 1
         });
         S.tl = r.state.timeline; renderTL(); renderProps(); saveSoon(); invalidatePreview();
-        if (Math.abs(r.speed - (sc.speed || 1)) > 0.005) {
+        if (r.adjusted) {
+          toast('左边同轨还有个片段，起点就顶在这里', 2200);
+        } else if (Math.abs(r.speed - (sc.speed || 1)) > 0.005) {
           toast('入点已经到子时间线开头，整段按 ' + r.speed.toFixed(2) + ' 倍速铺满 ' + r.duration.toFixed(2) + ' 秒', 2400);
         }
         return;
       }
-      const r = await api('/api/clip/set', { trackId, clip });
+      const r = await api('/api/clip/set', { trackId, clip, drag: isLeft ? 'left' : isRight ? 'right' : 'move' });
       S.tl = r.timeline; renderTL(); renderProps(); saveSoon(); invalidatePreview();
+      if (r.adjusted) toast('已经顶到同轨相邻的片段，按最近的空档放了', 2200);
     } catch (err) { toast(err.message); }
   };
   document.addEventListener('mousemove', move);
   document.addEventListener('mouseup', up);
 }
+/* ───────── 同轨防撞 ─────────
+   一条轨道同一时刻只放一个片段，跟桌面版、服务端是同一套规则（Models.cs 的 Track.Fit*）。
+   这里先钳一遍是为了拖动过程看着就跟松手后的结果一致，最后仍以服务端为准。 */
+function clashAt(others, s, d) {
+  const e = s + d;
+  return others.some(o => s < o.start + o.duration - 0.001 && e > o.start + 0.001);
+}
+function fitMove(others, origStart, wantStart, dur) {
+  // 原来就叠着的（旧工程）不硬拆，等它自己挪出重叠以后再管
+  if (clashAt(others, origStart, dur)) return { s: wantStart, hit: false };
+  if (!clashAt(others, wantStart, dur)) return { s: wantStart, hit: false };
+  const cands = [0];
+  for (const o of others) { cands.push(o.start + o.duration); cands.push(o.start - dur); }
+  let best = null;
+  for (const c of cands) {
+    const cs = Math.max(0, r2(c));
+    if (clashAt(others, cs, dur)) continue;
+    if (best === null || Math.abs(cs - wantStart) < Math.abs(best - wantStart)) best = cs;
+  }
+  if (best === null) return { s: wantStart, hit: false };
+  return { s: best, hit: true };
+}
+function fitRight(others, start, wantDur) {
+  // 起点已经在旧重叠里就不管了，只禁止越拉越长；不然打开老工程一动就跳
+  if (others.some(o => start >= o.start - 0.001 && start < o.start + o.duration - 0.001)) return { d: wantDur, hit: false };
+  let limit = Infinity;
+  for (const o of others) if (o.start >= start && o.start < limit) limit = o.start;
+  if (!isFinite(limit)) return { d: wantDur, hit: false };
+  const cap = Math.max(0.05, limit - start);
+  return wantDur > cap ? { d: r2(cap), hit: true } : { d: wantDur, hit: false };
+}
+function fitLeft(others, origStart, wantStart) {
+  if (wantStart >= origStart - 0.001) return { s: wantStart, hit: false };  // 往右缩，碰不到人
+  let limit = 0;
+  for (const o of others) {
+    const oe = o.start + o.duration;
+    if (oe <= origStart + 0.001 && oe > limit) limit = oe;
+  }
+  return wantStart < limit - 0.001 ? { s: r2(limit), hit: true } : { s: wantStart, hit: false };
+}
+
 function laneAt(y) {
   const lanes = $$('#tracks .lane');
   for (const l of lanes) {

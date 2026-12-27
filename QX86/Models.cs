@@ -315,6 +315,16 @@ namespace Quiddre
         [JsonIgnore] public bool HasVisual => Kind == ClipKind.Video || Kind == ClipKind.Image || Kind == ClipKind.Text
                                             || Kind == ClipKind.Sequence;
 
+        /// <summary>时间线上显示的标题：文字片段显示正文，复合片段显示它自己那条时间线的名字。</summary>
+        public string DisplayName()
+        {
+            var n = Kind == ClipKind.Text ? (Text?.Content ?? "文字")
+                  : Kind == ClipKind.Sequence ? (string.IsNullOrWhiteSpace(Name) ? "复合片段" : Name)
+                  : Name;
+            if (string.IsNullOrWhiteSpace(n)) n = Kind.ToString();
+            return n.Length > 40 ? n.Substring(0, 40) : n;
+        }
+
         /// <summary>老工程反序列化后 Color/Transition 可能是 null，所有读写都走这里。</summary>
         public ColorSpec ColorOr() => Color ??= new ColorSpec();
         public TransitionSpec TransitionOr() => Transition ??= new TransitionSpec();
@@ -396,6 +406,105 @@ namespace Quiddre
         public bool Hidden { get; set; }
         public List<Clip> Clips { get; set; } = new List<Clip>();
         public double Length => Clips.Count == 0 ? 0 : Clips.Max(c => c.End);
+
+        // ---------------- 同轨防撞 ----------------
+        // 一条轨道同一时刻只放一个片段，想叠画面就另开轨道。三个入口（网页版拖动、
+        // 桌面壳拖动、直接调 API 的脚本）都走下面这三条，别在前端各写各的：
+        // 剪映也是这个规矩，同轨叠上去只会被上面那一段盖住，看着像"画面突然切了"。
+        const double Eps = 0.001;
+
+        /// <summary>挂父片段下面的（字幕、配乐）位置由父带着走，不参与防撞，
+        /// 否则挪父片段会被这些子片段莫名其妙顶住。</summary>
+        static bool IsFree(Clip c) => c != null && string.IsNullOrEmpty(c.ParentId);
+
+        /// <summary>某个片段按 start/dur 摆在轨道上，会不会压到别的片段。</summary>
+        public bool ClashWith(Clip self, double start, double dur)
+        {
+            var end = start + dur;
+            foreach (var o in Clips)
+            {
+                if (o == null || ReferenceEquals(o, self) || (self != null && o.Id == self.Id)) continue;
+                if (!IsFree(o)) continue;
+                if (start < o.End - Eps && end > o.Start + Eps) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 整段平移：把想要落的位置挪到离它最近的、不压到邻片的位置，也就是"顶住"。
+        /// 找不到（这条轨道上没有这么宽的空档）就退回 origStart——那是它原来的位置，本来就合法。
+        /// 返回 false 表示没动，调用方别报"已经调整过"。
+        /// </summary>
+        public double FitMove(Clip self, double origStart, double wantStart, out bool adjusted)
+        {
+            adjusted = false;
+            if (self == null || !string.IsNullOrEmpty(self.ParentId)) return Math.Max(0, wantStart);
+            if (wantStart < 0) wantStart = 0;
+            var dur = Math.Max(0.05, self.Duration);
+            // 原来就叠着的（旧工程）不硬拆：让它保持原样挪动，等它自己挪出重叠以后才开始管。
+            // 否则用户一碰就会被弹到一个"合法"位置，比叠着还莫名其妙。
+            if (ClashWith(self, origStart, dur)) return Math.Round(wantStart, 3);
+            if (!ClashWith(self, wantStart, dur)) return Math.Round(wantStart, 3);
+
+            var cands = new List<double> { 0 };
+            foreach (var o in Clips)
+            {
+                if (o == null || ReferenceEquals(o, self) || o.Id == self.Id || !IsFree(o)) continue;
+                cands.Add(o.End);          // 贴在这个片子右边
+                cands.Add(o.Start - dur);  // 贴在这个片子左边
+            }
+            var best = double.NaN;
+            foreach (var c in cands)
+            {
+                var cs = Math.Round(Math.Max(0, c), 3);
+                if (ClashWith(self, cs, dur)) continue;
+                if (double.IsNaN(best) || Math.Abs(cs - wantStart) < Math.Abs(best - wantStart)) best = cs;
+            }
+            if (double.IsNaN(best)) return Math.Max(0, Math.Round(origStart, 3));
+            adjusted = Math.Abs(best - wantStart) > Eps;
+            return best;
+        }
+
+        /// <summary>
+        /// 拖右边缘：起点不动，时长不能吃掉右边邻片的开头——顶住就缩回来，不是整段挪走。
+        /// 起点已经在某条旧重叠里就不管了，只禁止越拉越长；不然打开老工程一动就跳。
+        /// </summary>
+        public double FitDurationRight(Clip self, double wantDur, out bool adjusted)
+        {
+            adjusted = false;
+            if (self == null || !string.IsNullOrEmpty(self.ParentId)) return Math.Max(0.05, wantDur);
+            if (wantDur < 0.05) wantDur = 0.05;
+            var start = self.Start;
+            bool legacy = false;
+            double limit = double.PositiveInfinity;
+            foreach (var o in Clips)
+            {
+                if (o == null || ReferenceEquals(o, self) || o.Id == self.Id || !IsFree(o)) continue;
+                if (start >= o.Start - Eps && start < o.End - Eps) { legacy = true; break; }
+                if (o.Start >= start && o.Start < limit) limit = o.Start;
+            }
+            if (legacy || double.IsInfinity(limit)) return Math.Round(wantDur, 3);
+            var cap = Math.Max(0.05, Math.Round(limit - start, 3));
+            if (wantDur > cap) { adjusted = true; return cap; }
+            return Math.Round(wantDur, 3);
+        }
+
+        /// <summary>拖左边缘：右端不动，起点不能越过左边邻片的末尾。</summary>
+        public double FitStartLeft(Clip self, double origStart, double wantStart, out bool adjusted)
+        {
+            adjusted = false;
+            if (self == null || !string.IsNullOrEmpty(self.ParentId)) return Math.Max(0, wantStart);
+            if (wantStart < 0) wantStart = 0;
+            if (wantStart >= origStart - Eps) return Math.Round(wantStart, 3);  // 往右缩，碰不到人
+            var limit = 0.0;
+            foreach (var o in Clips)
+            {
+                if (o == null || ReferenceEquals(o, self) || o.Id == self.Id || !IsFree(o)) continue;
+                if (o.End <= origStart + Eps && o.End > limit) limit = o.End;
+            }
+            if (wantStart < limit - Eps) { adjusted = true; return Math.Round(limit, 3); }
+            return Math.Round(wantStart, 3);
+        }
     }
 
     public class TimelineDoc
@@ -436,6 +545,27 @@ namespace Quiddre
                 foreach (var c in t.Clips) c?.Sanitize();
                 t.Clips.Sort((a, b) => a.Start.CompareTo(b.Start));
             }
+        }
+
+        /// <summary>
+        /// 已经存在的同轨重叠。只报出来给人看，不自动拆——那是用户自己剪过的位置，
+        /// 一打开工程就被挪走比叠着还气人。挂父片段的子片段不算，它们本来就允许叠。
+        /// </summary>
+        public List<(string trackId, string trackName, Clip a, Clip b)> FindOverlaps()
+        {
+            var list = new List<(string, string, Clip, Clip)>();
+            foreach (var t in Tracks)
+            {
+                var cs = t.Clips.Where(c => c != null && string.IsNullOrEmpty(c.ParentId))
+                                .OrderBy(c => c.Start).ToList();
+                for (int i = 0; i < cs.Count; i++)
+                    for (int j = i + 1; j < cs.Count; j++)
+                    {
+                        if (cs[j].Start >= cs[i].End - 0.001) break;  // 后面的更靠右，不必再找
+                        list.Add((t.Id, t.Name, cs[i], cs[j]));
+                    }
+            }
+            return list;
         }
     }
 
