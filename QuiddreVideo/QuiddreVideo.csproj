@@ -1,0 +1,72 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>QuiddreVideo</AssemblyName>
+    <RootNamespace>Quiddre</RootNamespace>
+    <ApplicationIcon Condition="Exists('assets\quiddre.ico')">assets\quiddre.ico</ApplicationIcon>
+    <Version>2.4.6</Version>
+    <Authors>Quiddre</Authors>
+    <Product>Quiddre Video</Product>
+    <Copyright>MIT License</Copyright>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <!-- 瘦身：只要中文和英文的运行时资源，其它语言的卫星程序集不打包 -->
+    <SatelliteResourceLanguages>zh-Hans;zh-Hant;en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)'=='Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Whisper.net" Version="1.7.0" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.7.0" />
+    <PackageReference Include="System.Speech" Version="8.0.0" />
+  </ItemGroup>
+
+  <!-- 图标与演示素材是可选的本地资源，缺失时用默认图标照常编译 -->
+  <ItemGroup>
+    <Resource Include="assets\quiddre.ico" Condition="Exists('assets\quiddre.ico')" />
+    <None Include="assets\demo.mp4" Condition="Exists('assets\demo.mp4')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="tools\ffmpeg.exe" Condition="Exists('tools\ffmpeg.exe')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <!-- 网页版编辑器（studio.html/css/js 与旧的 Agnes 页面），随包发布 -->
+  <ItemGroup>
+    <None Include="pages\*.html" Condition="Exists('pages')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>pages\%(Filename)%(Extension)</Link>
+    </None>
+    <None Include="pages\*.css" Condition="Exists('pages')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>pages\%(Filename)%(Extension)</Link>
+    </None>
+    <None Include="pages\*.js" Condition="Exists('pages')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>pages\%(Filename)%(Extension)</Link>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="docs\*.md" Condition="Exists('docs')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>docs\%(Filename)%(Extension)</Link>
+    </None>
+  </ItemGroup>
+
+</Project>
+
