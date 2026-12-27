@@ -109,6 +109,27 @@ namespace Quiddre
         }
 #endif
 
+        /// <summary>
+        /// 轻量包只带 Whisper 的托管壳、不带 native 运行库。这里只看文件在不在，不真的加载，
+        /// 好让界面提前把入口标明白，而不是等用户点下去再报错。
+        /// </summary>
+        public static bool NativeEnginePresent()
+        {
+            try
+            {
+                var baseDir = AppContext.BaseDirectory ?? "";
+                string libName = OperatingSystem.IsWindows() ? "whisper.dll"
+                    : OperatingSystem.IsMacOS() ? "libwhisper.dylib" : "libwhisper.so";
+                if (File.Exists(Path.Combine(baseDir, libName))) return true;
+                var rt = Path.Combine(baseDir, "runtimes");
+                if (!Directory.Exists(rt)) return false;
+                foreach (var f in Directory.EnumerateFiles(rt, "*", SearchOption.AllDirectories))
+                    if (string.Equals(Path.GetFileName(f), libName, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            catch { }
+            return false;
+        }
+
         public static string ModelDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Quiddre Video", "models");
         public static string DefaultModelPath => Path.Combine(ModelDir, "ggml-base.bin");
         public const string ModelUrl = "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-base.bin";

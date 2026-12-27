@@ -78,7 +78,7 @@ namespace Quiddre
     /// </summary>
     public static class ApiServer
     {
-        public const string Version = "2.4.5";
+        public const string Version = "2.4.6";
 
         static int _port = 18923;
         /// <summary>启动参数 --port 用；跨平台命令行入口在设置端口前调用。</summary>
@@ -431,6 +431,9 @@ namespace Quiddre
                     port = _port,
                     ffmpeg = Ffmpeg.Exe,
                     ffmpegOk = File.Exists(Ffmpeg.Exe),
+                    // 轻量包不带 Whisper 的 native 运行库，界面据此把语音转字幕入口标成不可用
+                    whisper = AiTools.NativeEnginePresent(),
+                    whisperModel = File.Exists(AiTools.DefaultModelPath),
                     uptimeSec = (int)(DateTime.Now - StartedAt).TotalSeconds,
                     jobs = Jobs.Count
                 });

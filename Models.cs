@@ -328,6 +328,23 @@ namespace Quiddre
         public bool HasSpeedCurve => SpeedCurve != null && SpeedCurve.Count >= 2
             && SpeedCurve.Any(p => Math.Abs(p.Speed - 1) > 0.001);
 
+        /// <summary>
+        /// 把越界的数值拉回合法区间。网页版、桌面壳、直接调 API 的脚本都走这一条：
+        /// 负起点、0 时长、超过 20 倍的速度写进工程只会在渲染时炸，这里一次性拧回来。
+        /// 幂等，重复调用无副作用。
+        /// </summary>
+        public void Sanitize()
+        {
+            if (double.IsNaN(Start) || Start < 0) Start = 0;
+            if (double.IsNaN(In) || In < 0) In = 0;
+            if (double.IsNaN(Duration) || Duration < 0.05) Duration = 0.05;
+            if (double.IsNaN(Speed)) Speed = 1;
+            Speed = Math.Min(20, Math.Max(0.05, Speed));
+            if (double.IsNaN(Volume) || Volume < 0) Volume = 0;
+            if (double.IsNaN(Opacity)) Opacity = 1;
+            Opacity = Math.Min(1, Math.Max(0, Opacity));
+        }
+
         public Clip Clone() => new Clip
         {
             Id = Guid.NewGuid().ToString("N"), MaterialId = MaterialId, SeqId = SeqId, Kind = Kind, Name = Name,
@@ -413,7 +430,12 @@ namespace Quiddre
         /// <summary>把片段按起点重新排一遍，属性面板改数值后调用，防止时间线渲染顺序错乱。</summary>
         public void Normalize()
         {
-            foreach (var t in Tracks) t.Clips.Sort((a, b) => a.Start.CompareTo(b.Start));
+            foreach (var t in Tracks)
+            {
+                // 负起点/0 时长这类越界值一律在这里拧回合法区间，渲染前不用再各自兜底
+                foreach (var c in t.Clips) c?.Sanitize();
+                t.Clips.Sort((a, b) => a.Start.CompareTo(b.Start));
+            }
         }
     }
 

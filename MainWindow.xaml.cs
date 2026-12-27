@@ -1539,7 +1539,15 @@ namespace Quiddre
                 mi.Click += (s, a) => act();
                 return mi;
             }
-            cm.Items.Add(Item("语音转字幕", AiSubtitles));
+            var sub = Item("语音转字幕", AiSubtitles);
+            if (!AiTools.NativeEnginePresent())
+            {
+                // 轻量包只带托管壳，点了也只会报"native 库找不到"；入口直接标明白、不给点
+                sub.IsEnabled = false;
+                sub.Header = "语音转字幕（轻量版不支持）";
+                sub.ToolTip = "轻量版不带语音识别的 native 运行库，要转字幕请装完整版";
+            }
+            cm.Items.Add(sub);
             cm.Items.Add(Item("生成配音（离线）", AiVoiceover));
             cm.Items.Add(Item("删除静音停顿", AiRemoveSilence));
             cm.Items.Add(Item("按镜头自动切分", AiSceneSplit));

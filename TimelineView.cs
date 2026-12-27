@@ -64,6 +64,7 @@ namespace Quiddre
         double dragClipIn;
         double dragClipDur;
         double dragClipSpeed;   // 拖动起点时的原始速度，复合片段往左拖按它折算
+        bool dragHitZero;       // 整段拖到时间线开头顶住了没，只提示一次
         Track dragTrack;
 
         public TimelineView()
@@ -314,6 +315,7 @@ namespace Quiddre
                     return;
                 }
                 dragClipStart = clip.Start; dragClipIn = clip.In; dragClipDur = clip.Duration; dragClipSpeed = clip.Speed;
+                dragHitZero = false;
                 dragOriginTime = time; dragMode = mode; dragging = true; dragTrack = track;
                 CaptureMouse();
             }
@@ -339,8 +341,15 @@ namespace Quiddre
                 var snap = SnapTime(t, Selected);
                 if (dragMode == 0)
                 {
-                    var newStart = Math.Max(0, dragClipStart + (t - dragOriginTime));
-                    Selected.Start = Math.Max(0, SnapValue(newStart, Selected));
+                    // 整段平移：只挪位置，时长和入点都不动。拖到时间线开头就顶住，
+                    // 不像拖左边缘那样降速补齐——整段的语义是"搬"，搬长了对不上原来的位置。
+                    var want = dragClipStart + (t - dragOriginTime);
+                    Selected.Start = Math.Max(0, SnapValue(Math.Max(0, want), Selected));
+                    if (want < 0 && !dragHitZero)
+                    {
+                        dragHitZero = true;
+                        Status?.Invoke("已经到时间线开头，整段平移时长不变");
+                    }
                 }
                 else if (dragMode == 1)
                 {
