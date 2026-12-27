@@ -52,6 +52,24 @@ function applyState(st) {
 
 async function reload() {
   try { applyState(await api('/api/state')); } catch (e) { toast('连不上内核：' + e.message, 4000); }
+  refreshCaps();
+}
+
+/* 轻量版只带 Whisper 的托管壳，没有 native 运行库。先问内核要能力表，
+   语音转字幕入口在轻量版里直接标明白、不给点，别等点下去才报错。 */
+async function refreshCaps() {
+  try {
+    const r = await fetch('/health');
+    const j = await r.json();
+    S.caps = j;
+    const btn = $('#aiSub');
+    if (btn) {
+      const ok = j.whisper !== false;
+      btn.disabled = !ok;
+      btn.title = ok ? '' : '轻量版不带语音识别的 native 运行库，要转字幕请装完整版';
+      btn.textContent = ok ? '语音转字幕' : '语音转字幕（轻量版不支持）';
+    }
+  } catch (e) { }
 }
 function setState(st) { applyState(st); }
 
@@ -253,6 +271,7 @@ function startClipDrag(e, el) {
   const isRight = e.target.classList.contains('r');
   const sx = e.clientX, st = S.t, sc = { ...clip, color: { ...clip.color }, transition: { ...clip.transition }, text: clip.text ? { ...clip.text } : null };
   let moved = false;
+  let hitZero = false;
 
   const move = ev => {
     const dx = (ev.clientX - sx) / S.pps;
@@ -271,7 +290,10 @@ function startClipDrag(e, el) {
     } else if (isRight) {
       clip.duration = Math.max(0.1, r2(snap(sc.duration + dx)));
     } else {
-      clip.start = Math.max(0, r2(snap(sc.start + dx)));
+      // 整段平移：只挪位置，时长和入点不动，拖到时间线开头就顶住（语义是"搬"，不是"拉"）
+      const want = snap(sc.start + dx);
+      clip.start = Math.max(0, r2(want));
+      if (want < 0 && !hitZero) { hitZero = true; toast('已经到时间线开头，整段平移时长不变', 2000); }
       // 垂直跨轨
       const lane = laneAt(ev.clientY);
       if (lane && lane !== clip._trackId) clip._trackId = lane;
@@ -798,6 +820,7 @@ $('#aiScenes').onclick = async () => {
   } catch (e) { toast(e.message); }
 };
 $('#aiSub').onclick = async () => {
+  if (S.caps && S.caps.whisper === false) return toast('轻量版不带语音识别，要转字幕请装完整版', 4000);
   const c = sel(); if (!c || !c.materialId) return toast('先选中画面片段');
   toast('正在识别语音（首次需要模型文件）…', 8000);
   try {
