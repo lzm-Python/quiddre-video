@@ -173,6 +173,54 @@ namespace Quiddre
                 : "项目已载入：" + ctx.Root);
             BtnPlay.Content = "播放";
             RefreshCrumb();
+            ReportOverlaps();
+        }
+
+        string _overlapKey;
+
+        /// <summary>
+        /// 报一下工程里已经存在的同轨重叠。只报不改：那是用户自己剪过的位置，一打开就被挪走比叠着还气人。
+        /// 一条轨道同一时刻只放一个片段，重叠处后放的那段会盖住前一段，看着就像画面突然切了。
+        /// </summary>
+        void ReportOverlaps()
+        {
+            var ctx = _ctx;
+            if (ctx == null) return;
+            try
+            {
+                var n = 0;
+                string where = null;
+                var key = new System.Text.StringBuilder();
+                void Scan(string id, TimelineDoc doc)
+                {
+                    if (doc?.Tracks == null) return;
+                    foreach (var ov in doc.FindOverlaps())
+                    {
+                        if (n == 0)
+                            where = (id == ProjectContext.MainTimelineId ? ov.trackName : doc.Name + " · " + ov.trackName)
+                                    + " " + ov.b.Start.ToString("0.00") + "s 处";
+                        n++;
+                        key.Append(ov.a.Id).Append(ov.b.Id);
+                    }
+                }
+                Scan(ProjectContext.MainTimelineId, ctx.Timeline);
+                try
+                {
+                    foreach (var f in Directory.GetFiles(ctx.SeqDir, "*.json"))
+                    {
+                        var id = Path.GetFileNameWithoutExtension(f);
+                        if (id.StartsWith("_") || id == ProjectContext.MainTimelineId || id == ctx.CurrentTimelineId) continue;
+                        Scan(id, ctx.LoadTimeline(id));
+                    }
+                }
+                catch { }
+                var k = key.ToString();
+                if (k == _overlapKey) return;
+                _overlapKey = k;
+                if (n > 0)
+                    Status($"注意：有 {n} 处同轨重叠（先是 {where}），后放的那段会盖住前一段。拖动时会顶住，旧位置不自动改。");
+            }
+            catch { }
         }
 
         void RefreshMediaCount()

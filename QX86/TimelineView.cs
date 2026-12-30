@@ -65,6 +65,7 @@ namespace Quiddre
         double dragClipDur;
         double dragClipSpeed;   // 拖动起点时的原始速度，复合片段往左拖按它折算
         bool dragHitZero;       // 整段拖到时间线开头顶住了没，只提示一次
+        bool dragHitNeighbor;   // 撞到同轨邻片顶住了没，只提示一次
         Track dragTrack;
 
         public TimelineView()
@@ -197,9 +198,15 @@ namespace Quiddre
 
             if (w > 30)
             {
-                var name = clip.Kind == ClipKind.Text ? (clip.Text?.Content ?? "文字")
-                    : clip.Kind == ClipKind.Sequence ? "◆ " + (string.IsNullOrWhiteSpace(clip.Name) ? "复合片段" : clip.Name)
-                    : clip.Name;
+                var name = clip.DisplayName();
+                if (clip.Kind == ClipKind.Sequence)
+                {
+                    // 复合片段除了名字，还要标出"里头装了几个片段、还套着几层"，
+                    // 不然层数一多，进进出出全靠记，时间线上看不出盒子里还有盒子
+                    name = "◆ " + name;
+                    var tag = SeqRenderer.Label(Ctx, clip);
+                    if (tag.Length > 0) name += "  " + tag;
+                }
                 if (string.IsNullOrWhiteSpace(name)) name = clip.Kind.ToString();
                 var tf = new Typeface("Microsoft YaHei");
                 var ft = new FormattedText(name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 11,
@@ -316,6 +323,7 @@ namespace Quiddre
                 }
                 dragClipStart = clip.Start; dragClipIn = clip.In; dragClipDur = clip.Duration; dragClipSpeed = clip.Speed;
                 dragHitZero = false;
+                dragHitNeighbor = false;
                 dragOriginTime = time; dragMode = mode; dragging = true; dragTrack = track;
                 CaptureMouse();
             }
@@ -341,21 +349,32 @@ namespace Quiddre
                 var snap = SnapTime(t, Selected);
                 if (dragMode == 0)
                 {
-                    // 整段平移：只挪位置，时长和入点都不动。拖到时间线开头就顶住，
-                    // 不像拖左边缘那样降速补齐——整段的语义是"搬"，搬长了对不上原来的位置。
+                    // 整段平移：只挪位置，时长和入点都不动。两条硬边界——时间线开头（0），
+                    // 以及同轨邻片：一条轨道同一时刻只放一个片段，想叠画面请另开轨道。
                     var want = dragClipStart + (t - dragOriginTime);
-                    Selected.Start = Math.Max(0, SnapValue(Math.Max(0, want), Selected));
+                    var snapped = SnapValue(Math.Max(0, want), Selected);
+                    bool adj = false;
+                    var fit = dragTrack == null ? snapped : dragTrack.FitMove(Selected, dragClipStart, snapped, out adj);
+                    Selected.Start = Math.Max(0, fit);
                     if (want < 0 && !dragHitZero)
                     {
                         dragHitZero = true;
                         Status?.Invoke("已经到时间线开头，整段平移时长不变");
                     }
+                    else if (adj && !dragHitNeighbor)
+                    {
+                        dragHitNeighbor = true;
+                        Status?.Invoke("和同轨的片段挨着了，一条轨道只放一段，要叠画面请另开轨道");
+                    }
                 }
                 else if (dragMode == 1)
                 {
                     // 拖左边缘：向左拉长、向右缩短都要支持。
-                    // 两个硬约束——Start 不能小于 0，In 不能小于 0（否则会拉到素材开头之前）。
+                    // 两个硬约束——Start 不能小于 0，In 不能小于 0（否则会拉到素材开头之前）；
+                    // 再一个是不能压到同轨左边那个片段，顶住为止。
                     var newStart = SnapValue(Math.Max(0, t), Selected);
+                    bool hitN = false;
+                    if (dragTrack != null) newStart = dragTrack.FitStartLeft(Selected, dragClipStart, newStart, out hitN);
                     if (Selected.Kind == ClipKind.Sequence)
                     {
                         // 复合片段：往左拖超过入点就不再钳死，改成降速补齐（内容铺满这一段）
@@ -373,11 +392,18 @@ namespace Quiddre
                         Selected.In = Math.Max(0, dragClipIn + delta * sp);
                         Selected.Duration = Math.Max(0.1, dragClipDur - delta);
                     }
+                    if (hitN && !dragHitNeighbor)
+                    {
+                        dragHitNeighbor = true;
+                        Status?.Invoke("左边挨着同轨的片段了，再往左会压上去");
+                    }
                 }
                 else if (dragMode == 2)
                 {
                     var end = Math.Max(Selected.Start + 0.1, SnapValue(t, Selected));
                     var nd = end - Selected.Start;
+                    bool hitN = false;
+                    if (dragTrack != null) nd = dragTrack.FitDurationRight(Selected, nd, out hitN);
                     if (Selected.Kind == ClipKind.Sequence)
                         // 复合片段拖长拖短 = 按比例变速，内容始终铺满这一段，不会黑尾也不会截断
                         SeqRenderer.StretchTo(Ctx, Selected, nd);
@@ -387,6 +413,11 @@ namespace Quiddre
                         var cap = MaterialCap(Selected);
                         if (cap > 0 && nd > cap) nd = cap;
                         Selected.Duration = Math.Max(0.1, nd);
+                    }
+                    if (hitN && !dragHitNeighbor)
+                    {
+                        dragHitNeighbor = true;
+                        Status?.Invoke("右边挨着同轨的片段了，拖长顶住到这里为止");
                     }
                 }
                 Changed?.Invoke();
