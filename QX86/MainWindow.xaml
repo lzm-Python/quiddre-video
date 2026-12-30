@@ -1,0 +1,254 @@
+<Window x:Class="Quiddre.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Quiddre"
+        Title="Quiddre Video" Height="820" Width="1380"
+        MinHeight="700" MinWidth="1080"
+        WindowStartupLocation="CenterScreen"
+        KeyDown="OnKeyDown"
+        Background="{StaticResource Bg}"
+        FontFamily="Microsoft YaHei">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="52"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="26"/>
+        </Grid.RowDefinitions>
+
+        <!-- 顶栏 -->
+        <Border Grid.Row="0" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+            <DockPanel Margin="12,0" LastChildFill="False">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <Border Width="32" Height="32" CornerRadius="7" ClipToBounds="True" Background="#101012">
+                        <Canvas Width="32" Height="32">
+                            <Ellipse Canvas.Left="6" Canvas.Top="5" Width="19" Height="19"
+                                     Stroke="{StaticResource Accent}" StrokeThickness="3"/>
+                            <Polygon Points="19.5,20.5 27,27 24.2,29.2 17,22.2" Fill="{StaticResource Accent}"/>
+                        </Canvas>
+                    </Border>
+                    <TextBlock Text="Quiddre Video" Foreground="{StaticResource Fg}" FontSize="16" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Margin="10,0,20,0"/>
+                    <Button x:Name="BtnNew" Style="{StaticResource ToolBtn}" Content="新建项目" Click="OnNewProject"/>
+                    <Button x:Name="BtnOpen" Style="{StaticResource ToolBtn}" Content="打开项目" Click="OnOpenProject"/>
+                    <Button x:Name="BtnPack" Style="{StaticResource ToolBtn}" Content="存成单文件" Click="OnPackArchive" ToolTip="打包成一个 .qvd，素材一起装进去，双击就能打开"/>
+                    <Button x:Name="BtnImport" Style="{StaticResource ToolBtn}" Content="导入素材" Click="OnImport"/>
+                    <Button x:Name="BtnSeq" Style="{StaticResource ToolBtn}" Content="复合片段" Click="OnSeqMenu"
+                            ToolTip="把选中的片段（含挂在它下面的字幕、贴图）打包成一条子时间线；双击复合片段进入编辑"/>
+                    <Button x:Name="BtnCrumb" Style="{StaticResource ToolBtn}" Content="" Click="OnSeqBack"
+                            Visibility="Collapsed" ToolTip="点一下回到上一级时间线"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button x:Name="BtnUndo" Style="{StaticResource ToolBtn}" Content="撤销" Click="OnUndo"/>
+                    <Button x:Name="BtnCanvas" Style="{StaticResource ToolBtn}" Content="画布" Click="OnCanvasMenu"/>
+                    <Button x:Name="BtnAi" Style="{StaticResource ToolBtn}" Content="AI 工具" Click="OnAiMenu"/>
+                    <Button x:Name="BtnExport" Style="{StaticResource AccentBtn}" Content="导出" Click="OnExport"/>
+                    <Button x:Name="BtnSettings" Style="{StaticResource ToolBtn}" Content="设置" Margin="8,0,0,0" Click="OnSettings"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- 主体 -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="290"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="310"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 素材库 / 分类面板 -->
+            <Border Grid.Column="0" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="38"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="26"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
+                        <Button x:Name="TabMedia"  Style="{StaticResource TabBtn}" Content="媒体" Tag="media"  Click="OnTabClick"/>
+                        <Button x:Name="TabAudio"  Style="{StaticResource TabBtn}" Content="音频" Tag="audio"  Click="OnTabClick"/>
+                        <Button x:Name="TabText"   Style="{StaticResource TabBtn}" Content="文字" Tag="text"   Click="OnTabClick"/>
+                        <Button x:Name="TabEffect" Style="{StaticResource TabBtn}" Content="特效" Tag="effect" Click="OnTabClick"/>
+                        <Button x:Name="TabTrans"  Style="{StaticResource TabBtn}" Content="转场" Tag="trans"  Click="OnTabClick"/>
+                        <Button x:Name="TabFilter" Style="{StaticResource TabBtn}" Content="滤镜" Tag="filter" Click="OnTabClick"/>
+                    </StackPanel>
+
+                    <Grid Grid.Row="1">
+                        <ListBox x:Name="MediaList" Style="{StaticResource DarkList}" Margin="6,0"
+                                 MouseDoubleClick="OnMediaDoubleClick"
+                                 PreviewMouseLeftButtonDown="OnMediaMouseDown"
+                                 PreviewMouseMove="OnMediaDragStart">
+                            <ListBox.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="重新定位这一个…" Click="OnRelinkOne"/>
+                                    <MenuItem Header="按文件夹批量重新定位…" Click="OnRelinkFolder"/>
+                                    <Separator/>
+                                    <MenuItem Header="从项目移除" Click="OnRemoveMedia"/>
+                                </ContextMenu>
+                            </ListBox.ContextMenu>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="5">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="bd" Property="Background" Value="#26262D"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="bd" Property="Background" Value="#2F3540"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="4,3" Height="52">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="76"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border CornerRadius="4" Background="#303038" ClipToBounds="True">
+                                            <Image Source="{Binding Thumb}" Stretch="UniformToFill"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" Foreground="{StaticResource Fg}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding MissingLabel}" Foreground="#E0674F" FontSize="10" Margin="0,3,0,0"/>
+                                            <TextBlock Text="{Binding Duration, StringFormat={}{0:0.0}s}" Foreground="{StaticResource Muted}" FontSize="10" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <ListBox x:Name="PresetList" Style="{StaticResource DarkList}" Margin="6,0" Visibility="Collapsed">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnPresetItemClick"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="8,6" Margin="0,2">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="bd" Property="Background" Value="#2B2B33"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="bd" Property="Background" Value="#3A3320"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" Foreground="{StaticResource Fg}" FontSize="12"/>
+                                        <TextBlock Text="{Binding Desc}" Foreground="{StaticResource Muted}" FontSize="10"
+                                                   TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+
+                    <TextBlock x:Name="MediaCount" Grid.Row="2" Text="共 0 项" Foreground="{StaticResource Muted}" FontSize="10" Margin="12,6,0,0"/>
+                </Grid>
+            </Border>
+
+            <!-- 预览 -->
+            <Grid Grid.Column="1" Background="#0F0F11">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="46"/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" Margin="8">
+                    <Border x:Name="PlayerSurface"
+                            RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Border x:Name="BusyPanel" Background="#CC000000" Visibility="Collapsed">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock x:Name="BusyText" Text="正在生成预览" Foreground="{StaticResource Accent}" FontSize="14" HorizontalAlignment="Center"/>
+                            <ProgressBar x:Name="BusyBar" Width="220" Height="4" IsIndeterminate="True" Margin="0,10,0,0"
+                                         Background="#222228" Foreground="{StaticResource Accent}" BorderThickness="0"/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="PreviewHint" Text="导入素材后拖到时间线，按空格播放" Foreground="#55555E" FontSize="12"
+                               TextAlignment="Center" TextWrapping="Wrap" LineHeight="22" MaxWidth="420"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+                <Border Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+                    <DockPanel Margin="10,0" LastChildFill="False">
+                        <Button x:Name="BtnPlay" DockPanel.Dock="Left" Style="{StaticResource ToolBtn}" Content="播放" Width="76" Click="OnPlayPause"/>
+                        <TextBlock x:Name="TimeLabel" DockPanel.Dock="Left" Text="00:00.00 / 00:00.00" Foreground="{StaticResource Muted}"
+                                   FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="音量" Foreground="{StaticResource Muted}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <Slider x:Name="VolumeSlider" Style="{StaticResource DarkSlider}" Width="110" Minimum="0" Maximum="1" Value="0.8" VerticalAlignment="Center"
+                                    ValueChanged="OnVolumeChanged"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Grid>
+
+            <!-- 属性 -->
+            <Border Grid.Column="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="34"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="片段属性" Foreground="{StaticResource Muted}" FontSize="12" Margin="12,9,0,0"/>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="PropPanel" Margin="12,4,14,20"/>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- 时间线 -->
+        <Border Grid.Row="2" Height="292" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="36"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <DockPanel Grid.Row="0" Margin="10,0" LastChildFill="False">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                        <Button x:Name="BtnSplit" Style="{StaticResource ToolBtn}" Content="分割" Padding="10,4" Click="OnSplit"/>
+                        <Button x:Name="BtnDelete" Style="{StaticResource ToolBtn}" Content="删除" Padding="10,4" Click="OnDeleteClip"/>
+                        <Button x:Name="BtnFit" Style="{StaticResource ToolBtn}" Content="适配" Padding="10,4" Click="OnZoomFit"/>
+                    </StackPanel>
+                    <TextBlock x:Name="TimelineInfo" DockPanel.Dock="Right" Text="" Foreground="{StaticResource Muted}"
+                               FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                </DockPanel>
+                <local:TimelineView x:Name="Timeline" Grid.Row="1"/>
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="3" Background="#141417" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+            <DockPanel Margin="10,0" LastChildFill="True">
+                <Button x:Name="BtnTidy" DockPanel.Dock="Right" Style="{StaticResource ToolBtn}" Content="排开重叠处"
+                        Visibility="Collapsed" Margin="8,0,0,0" Click="OnTidyOverlaps"
+                        ToolTip="把当前这条时间线里叠在一起的片段按先后排开：只挪起点，时长、入点、速度都不动，按撤销可退回"/>
+                <TextBlock x:Name="FfmpegLabel" DockPanel.Dock="Right" Text="" Foreground="#5C5C66" FontSize="10"
+                           VerticalAlignment="Center" MaxWidth="300" TextTrimming="CharacterEllipsis" Margin="8,0,0,0"/>
+                <TextBlock x:Name="StatusText" Text="就绪" Foreground="{StaticResource Muted}" FontSize="11"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

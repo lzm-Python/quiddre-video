@@ -68,11 +68,16 @@ async function refreshSeqLabels() {
 }
 
 /* 旧工程里已经存在的同轨重叠：只报不修，让用户自己决定挪开还是就这么用。
-   一条轨道同一时刻只放一个片段，重叠处会被上面那段盖住，看着像画面突然切了。 */
+   一条轨道同一时刻只放一个片段，重叠处会被上面那段盖住，看着像画面突然切了。
+   想修就点提示条上的「排开重叠处」——只挪起点，时长、入点、速度都不动。 */
 let overlapsWarned = '';
+let overlapsHere = 0;
 async function checkOverlaps() {
   try {
     const r = await api('/api/overlaps');
+    const cur = (S.tl && S.tl.id) || '';
+    overlapsHere = (r.items || []).filter(x => !cur || x.timeline === cur).length;
+    showOverlapBar(r.count || 0, r.items && r.items[0]);
     if (!r.count) { overlapsWarned = ''; return; }
     const key = r.items.map(x => x.timeline + x.a.id + x.b.id).join('|');
     if (key === overlapsWarned) return;
@@ -81,6 +86,50 @@ async function checkOverlaps() {
     const where = first.timelineName === '时间线 01' || !first.timelineName ? first.track : first.timelineName + ' · ' + first.track;
     toast(`有 ${r.count} 处同轨重叠（先是 ${where} ${first.from.toFixed(2)}s 处），拖动时会顶住，旧的位置不会自动改`, 4200);
   } catch { }
+}
+
+/* 底部一条窄提示条：说清有几处，并给一个能点的"排开重叠处"。
+   toast 会自己消失，重叠这事得一直挂在眼前，直到真排开。 */
+function showOverlapBar(n, first) {
+  let bar = document.getElementById('ovBar');
+  if (!n) { if (bar) bar.remove(); return; }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'ovBar';
+    bar.className = 'ovbar';
+    bar.innerHTML = '<span id="ovTxt"></span><button id="ovFix" type="button">排开重叠处</button>' +
+                    '<button id="ovX" type="button" title="先不管，只是收起来">×</button>';
+    document.body.appendChild(bar);
+    bar.querySelector('#ovX').onclick = () => bar.classList.add('off');
+    bar.querySelector('#ovFix').onclick = () => tidyOverlaps();
+  }
+  bar.classList.remove('off');
+  const where = first
+    ? (first.timelineName === '时间线 01' || !first.timelineName ? first.track : first.timelineName + ' · ' + first.track)
+      + ' ' + (first.from || 0).toFixed(2) + 's 处'
+    : '';
+  bar.querySelector('#ovTxt').textContent = n === 1
+    ? `这条轨道里有两段叠在一起（${where}），后放的那段会把前一段盖住`
+    : `有 ${n} 处同轨重叠（先是 ${where}），后放的那段会把前一段盖住`;
+  const fix = bar.querySelector('#ovFix');
+  fix.disabled = false;
+  fix.textContent = '排开重叠处';
+}
+
+/* 排开：只动起点，时长/入点/速度不动；排开之后重叠没了，提示条自己收起来。 */
+async function tidyOverlaps() {
+  const bar = document.getElementById('ovBar');
+  const fix = bar && bar.querySelector('#ovFix');
+  if (fix) { fix.disabled = true; fix.textContent = '正在排…'; }
+  try {
+    const r = await api('/api/timeline/tidy', { timelineId: (S.tl && S.tl.id) || '', all: false });
+    if (r.moved) toast(`排开了 ${r.moved} 处（只挪起点，时长和入点没动）`, 3000);
+    else toast('这条时间线没有重叠，进到复合片段里再排', 3000);
+    await reload();
+  } catch (e) {
+    toast('排开失败：' + (e && e.message ? e.message : e), 3000);
+    if (fix) { fix.disabled = false; fix.textContent = '排开重叠处'; }
+  }
 }
 
 /* 轻量版只带 Whisper 的托管壳，没有 native 运行库。先问内核要能力表，

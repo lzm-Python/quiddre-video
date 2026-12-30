@@ -211,6 +211,8 @@ namespace Quiddre
                     // 2.4.7：同轨重叠诊断与复合片段标签，都只读不改
                     case "GET /overlaps": Overlaps(client); return true;
                     case "GET /seq/labels": SeqLabels(client); return true;
+                    // 2.4.8：一键排开同轨重叠，只有人点了才会动
+                    case "POST /timeline/tidy": TimelineTidy(client, body); return true;
                     case "POST /text/set": TextSet(client, body); return true;
                     case "POST /text/ripple": TextRipple(client, body); return true;
                     case "GET /hw": HwEncoders(client); return true;
@@ -647,7 +649,9 @@ namespace Quiddre
                     var n = doc.Tracks.Sum(t => t.Clips?.Count ?? 0);
                     if (n <= 0) continue;
                     var d = SeqRenderer.Depth(ctx, id);
+                    var ov = doc.FindOverlaps().Count;
                     map[id] = d > 1 ? $"内 {n} 片 · {d} 层" : $"内 {n} 片";
+                    if (ov > 0) map[id] += $" · 叠 {ov} 处";
                 }
                 ApiServer.Write(client, 200, new { ok = true, labels = map });
             }
@@ -692,6 +696,74 @@ namespace Quiddre
                         });
                 }
                 ApiServer.Write(client, 200, new { ok = true, count = items.Count, items });
+            }
+        }
+
+        /// <summary>
+        /// 把同轨重叠排开。只有在人点了"排开重叠处"时才动：每条轨道按起点顺一遍，
+        /// 后一段顶到前一段末尾，依次往后顺推；只动起点，时长、入点、速度一概不碰。
+        /// dry=true 只回计划不落盘，界面可以先说清要挪几处、挪到哪，再让人决定要不要真排。
+        /// 不传 timelineId 就排当前这条，all=true 连所有子时间线一起排。
+        /// </summary>
+        static void TimelineTidy(TcpClient client, string body)
+        {
+            var req = Parse<TidyReq>(body);
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var targets = new List<(string id, TimelineDoc doc, bool current)>();
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(req?.TimelineId))
+                    {
+                        var id = req.TimelineId;
+                        if (id == ctx.CurrentTimelineId) targets.Add((id, ctx.Timeline, true));
+                        else
+                        {
+                            var d = ctx.LoadTimeline(id);
+                            if (d == null) { ApiServer.Write(client, 404, new { ok = false, error = "没这条时间线" }); return; }
+                            targets.Add((id, d, false));
+                        }
+                    }
+                    else
+                    {
+                        targets.Add((ctx.CurrentTimelineId, ctx.Timeline, true));
+                        if (req?.All == true)
+                            foreach (var f in Directory.GetFiles(ctx.SeqDir, "*.json"))
+                            {
+                                var id = Path.GetFileNameWithoutExtension(f);
+                                if (id.StartsWith("_") || id == ProjectContext.MainTimelineId || id == ctx.CurrentTimelineId) continue;
+                                var d = ctx.LoadTimeline(id);
+                                if (d != null) targets.Add((id, d, false));
+                            }
+                    }
+                }
+                catch { }
+
+                var dry = req?.Dry == true;
+                var items = new List<object>();
+                foreach (var (id, doc, current) in targets)
+                {
+                    if (doc?.Tracks == null) continue;
+                    var moved = doc.TidyOverlaps(!dry);
+                    if (moved.Count == 0) continue;
+                    if (!dry)
+                    {
+                        if (current) Save();
+                        else ctx.SaveTimeline(doc);
+                    }
+                    foreach (var m in moved)
+                        items.Add(new
+                        {
+                            timeline = id,
+                            timelineName = doc.Name,
+                            track = m.trackName,
+                            clip = m.clipName,
+                            from = m.from,
+                            to = m.to
+                        });
+                }
+                ApiServer.Write(client, 200, new { ok = true, dry, moved = items.Count, items });
             }
         }
 
@@ -2221,6 +2293,7 @@ namespace Quiddre
         public class JsonTextReq { public string Json { get; set; } }
         public class SplitReq { public string Id { get; set; } public double At { get; set; } }
         public class TrackReq { public string Id { get; set; } public string Type { get; set; } public string Name { get; set; } public bool? Muted { get; set; } public bool? Hidden { get; set; } }
+        public class TidyReq { public string TimelineId { get; set; } public bool Dry { get; set; } public bool All { get; set; } }
         public class PreviewReq { public int Width { get; set; } }
         public class RenderReq
         {

@@ -567,6 +567,53 @@ namespace Quiddre
             }
             return list;
         }
+
+        /// <summary>
+        /// 把同轨重叠排开：每条轨道按起点顺一遍，后一段顶到前一段末尾，依次往后顺推。
+        /// 只动起点——时长、入点、速度一概不碰，排开是腾地方，不是重新剪一遍。
+        /// 只有用户明确点"排开重叠处"才跑，打开工程时绝不自动调这个。
+        /// 挂父片段的子片段不参与（位置由父带着走），父片段挪多远，子片段跟着挪多远。
+        /// apply=false 只算不动，先给人看要挪几处、挪到哪，再决定要不要真排。
+        /// </summary>
+        public List<(string trackName, string clipName, double from, double to)> TidyOverlaps(bool apply = true)
+        {
+            var moved = new List<(string, string, double, double)>();
+            foreach (var t in Tracks)
+            {
+                if (t?.Clips == null) continue;
+                var cs = t.Clips.Where(c => c != null && string.IsNullOrEmpty(c.ParentId))
+                                .OrderBy(c => c.Start).ThenBy(c => c.End).ToList();
+                double prevEnd = double.NegativeInfinity;
+                foreach (var c in cs)
+                {
+                    var from = c.Start;
+                    var to = Math.Round(from, 3);
+                    if (!double.IsNegativeInfinity(prevEnd) && to < prevEnd - 0.001) to = Math.Round(prevEnd, 3);
+                    if (Math.Abs(to - from) > 0.001)
+                    {
+                        var delta = Math.Round(to - from, 3);
+                        if (apply)
+                        {
+                            c.Start = to;
+                            // 挂在它下面的字幕、贴图、配乐整块跟着走，别把父子撕开
+                            foreach (var t2 in Tracks)
+                            {
+                                if (t2?.Clips == null) continue;
+                                foreach (var ch in t2.Clips.Where(x => x != null && x.ParentId == c.Id))
+                                {
+                                    ch.Start = Math.Max(0, Math.Round(ch.Start + delta, 3));
+                                    ch.Offset = Math.Round(ch.Start - c.Start, 3);
+                                }
+                            }
+                        }
+                        moved.Add((t.Name, c.DisplayName(), Math.Round(from, 3), to));
+                    }
+                    prevEnd = Math.Max(prevEnd, to + Math.Max(0.05, c.Duration));
+                }
+                if (apply) t.Clips.Sort((a, b) => a.Start.CompareTo(b.Start));
+            }
+            return moved;
+        }
     }
 
     public class ProjectDoc

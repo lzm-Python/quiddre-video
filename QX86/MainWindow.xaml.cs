@@ -189,6 +189,7 @@ namespace Quiddre
             try
             {
                 var n = 0;
+                var here = 0;
                 string where = null;
                 var key = new System.Text.StringBuilder();
                 void Scan(string id, TimelineDoc doc)
@@ -200,6 +201,7 @@ namespace Quiddre
                             where = (id == ProjectContext.MainTimelineId ? ov.trackName : doc.Name + " · " + ov.trackName)
                                     + " " + ov.b.Start.ToString("0.00") + "s 处";
                         n++;
+                        if (id == ctx.CurrentTimelineId) here++;
                         key.Append(ov.a.Id).Append(ov.b.Id);
                     }
                 }
@@ -215,12 +217,66 @@ namespace Quiddre
                 }
                 catch { }
                 var k = key.ToString();
+                // 按钮只排当前这条时间线，所以在别的时间线里的重叠不亮按钮
+                if (BtnTidy != null) BtnTidy.Visibility = here > 0 ? Visibility.Visible : Visibility.Collapsed;
                 if (k == _overlapKey) return;
                 _overlapKey = k;
                 if (n > 0)
-                    Status($"注意：有 {n} 处同轨重叠（先是 {where}），后放的那段会盖住前一段。拖动时会顶住，旧位置不自动改。");
+                    Status($"注意：有 {n} 处同轨重叠（先是 {where}），后放的那段会盖住前一段。"
+                           + (here > 0 ? "要排开就点右边的「排开重叠处」，" : "进到那条时间线里再排，")
+                           + "拖动时会顶住，旧位置不自动改。");
             }
             catch { }
+        }
+
+        /// <summary>
+        /// 把当前这条时间线的同轨重叠排开——只动起点，时长、入点、速度都不碰。
+        /// 打开工程时绝不自动跑（那会挪走人家剪好的位置），只有点这个按钮才动，而且撤销能退回。
+        /// 只处理屏幕上这条：撤销栈按时间线存的，动了子时间线就撤不回来了。
+        /// </summary>
+        void OnTidyOverlaps(object sender, RoutedEventArgs e)
+        {
+            var ctx = _ctx;
+            if (ctx?.Timeline == null) return;
+
+            // 先干跑一遍：没重叠就什么都不做，别平白往撤销栈里塞一步
+            var moved = ctx.Timeline.TidyOverlaps(false);
+            if (moved.Count == 0)
+            {
+                var elsewhere = 0;
+                try
+                {
+                    foreach (var f in Directory.GetFiles(ctx.SeqDir, "*.json"))
+                    {
+                        var id = Path.GetFileNameWithoutExtension(f);
+                        if (id.StartsWith("_") || id == ProjectContext.MainTimelineId || id == ctx.CurrentTimelineId) continue;
+                        var d = ctx.LoadTimeline(id);
+                        if (d?.Tracks != null) elsewhere += d.FindOverlaps().Count;
+                    }
+                }
+                catch { }
+                Status(elsewhere > 0 ? "这条时间线没有重叠，重叠在别的时间线里，双击复合片段进去再排" : "没有同轨重叠，不用排");
+                if (BtnTidy != null) BtnTidy.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            PushUndo(true);
+            _suppressUndo = true;
+            try
+            {
+                ctx.Timeline.TidyOverlaps(true);
+                ctx.Save();
+                Timeline.Doc = ctx.Timeline;
+                Timeline.Selected = null;
+                _selected = null;
+                Timeline.InvalidateVisual();
+                BuildProps(null);
+                MarkDirty();
+                Status($"排开了 {moved.Count} 处同轨重叠（只挪起点，时长和入点没动），按撤销可退回");
+            }
+            finally { _suppressUndo = false; }
+            _overlapKey = null;
+            ReportOverlaps();
         }
 
         void RefreshMediaCount()
