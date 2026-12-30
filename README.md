@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.4.7**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.4.8**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.4.7-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.4.7-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.4.7-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.4.7-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.4.7-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.4.7-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.4.7-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.21 MB |
-| `QuiddreVideo-2.4.7-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.24 MB |
+| `QuiddreVideo-2.4.8-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.4.8-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.4.8-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.4.8-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.4.8-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.4.8-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.4.8-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.22 MB |
+| `QuiddreVideo-2.4.8-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.24 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -237,6 +237,14 @@ QuiddreVideo.exe --selftest
 
 ## 更新记录
 
+**2.4.8**
+- 加：一键排开同轨重叠。2.4.7 只做到"顶住 + 报出来"，旧工程里已经叠着的那几段没有修的办法；现在状态栏多了「排开重叠处」按钮，只在当前这条时间线真有重叠时才出现，点一下按先后顺次排开——只挪起点，时长、入点、速度一律不动，按撤销可退回去
+- 加：网页版时间线下方浮出提示条，写清叠了几处、第一处在几秒处，带「排开重叠处」胶囊按钮，点完直接刷新时间线
+- 加：`POST /api/timeline/tidy`，body 支持 `timelineId` / `dry`（干跑只报不动）/ `all`（扫全部子时间线），返回 `moved` 与每条的 `from`/`to`。桌面按钮与网页按钮都走这一条，不各写一套
+- 加：复合片段标签补重叠数。子时间线里有旧重叠时，标签从"内 2 片"变成"内 2 片 · 叠 1 处"，`GET /api/seq/labels` 同样带这段，不用点进去也能看出哪条有问题
+- 说明：父片段被排开时，挂在它下面的子片段起点与入点同步跟走，不会掉队
+- 边界：一次只排当前这条时间线，跨子时间线的复合片段重叠不碰；排开必须由人点按钮触发，打开工程仍然只报不改
+- 实测：x64 与 x86 上各 22 项全过（干跑不动盘、落盘后重叠归零、子片段跟随、三段链式一次排两处、标签回退、2.4.7 钳制回归）；Linux 包内实跑同一条链路，B 从 2 秒排到 4 秒、重叠归零
 **2.4.7**
 - 同轨防撞：一条轨道同一时刻只放一个片段。整段平移、拖左边缘、拖右边缘三条路子都会在同轨相邻片段那儿顶住——顶住就是顶住，不是把片段拉长或整段挪走。想叠画面请另开轨道，剪映也是这个规矩。顶住时状态栏/提示说一句"和同轨的片段挨着了"，免得以为拖不动是卡住
 - 服务端兜底：`/api/clip/set`、`/api/clip/stretch`、`/api/clip/stretch-left` 三个入口都按同一套规则钳制（`Track.FitMove` / `FitDurationRight` / `FitStartLeft`），网页版、桌面版、直接打 API 的脚本走同一套。以前全靠前端各自 `Math.max`，服务端敞开，同轨能随便叠上去，叠完就被上面那段盖住，看着像画面突然切了，还不知道怎么修
