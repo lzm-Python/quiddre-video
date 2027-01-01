@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.4.9**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.5.0**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.4.9-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.4.9-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.4.9-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.4.9-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.4.9-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.4.9-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.4.9-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.24 MB |
-| `QuiddreVideo-2.4.9-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.27 MB |
+| `QuiddreVideo-2.5.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.5.0-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.5.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.5.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.5.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.5.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.5.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.24 MB |
+| `QuiddreVideo-2.5.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.28 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -51,6 +51,7 @@ Quiddre Video 复刻的是**工程结构与交互逻辑**，渲染不是自研 G
 **剪辑**
 - 多轨时间线：拖动移动、拖边缘裁剪、吸附（0.1s / 片段边缘 / 播放头）、滚轮平移、Ctrl+滚轮缩放
 - 素材拖放或双击上轨，自动避让重叠
+- 素材找回（2.5.0）：素材搬家后按「文件名 + 原片大小」认回来，打开工程时自动在工程附近找，也可以按文件夹批量重定位；同名好几份、大小又对不上的报歧义不瞎认
 - 分割（`Ctrl+S`）、删除（`Delete`）、撤销（`Ctrl+Z`）
 - 复合片段（2.4.0）：选中的片段直接打包成一条子时间线，主时间线里它变成一个片段；顶栏「复合片段」里进去改、面包屑点回来，也能拆开铺回原轨。最多套三层，改完自动按内容换新中间文件
 - 方向键 ±1 秒定位，`Shift` 精细 ±0.1 秒，空格播放/暂停
@@ -237,6 +238,15 @@ QuiddreVideo.exe --selftest
 
 ## 更新记录
 
+**2.5.0**
+- 加：素材找回。素材挪了位置、换了盘、整个目录改了名以后，工程里记的绝对路径就废了，打开只剩一片黑。这一版按「文件名 + 原片大小」认人：`QuiddreVideo\MediaRelink.cs` 一套核心，桌面版、网页版、打开工程时的自动扫描全走它
+- 加：导入素材时记下原片字节数（`MediaItem.SizeBytes`）。老工程没这个数，就只按文件名唯一匹配，界面上标明"大小没对上"
+- 加：打开工程时在工程附近自动找回——只扫工程目录、上一级目录和各素材原来所在的目录，大小对上的直接接好，状态栏写「已在工程附近自动找回 N 个」。不全盘递归，开工程不会卡
+- 加：桌面版「按文件夹批量重新定位」改走同一套核心。同名文件有好几份、大小又都对不上的当歧义报出来，不瞎认——接错片比缺着更麻烦
+- 加：`GET /api/media/missing`（谁缺了、缺几个、时间线上用了几处）、`POST /api/media/relink`（`folders` / `nearby` / `dry`，dry 只算不落盘，返回 fixes / ambiguous / notFound）
+- 加：网页版「找回素材」。素材库里缺失的素材整条泛红、缩略图位置放感叹号，顶栏按缺失数亮出「找回素材 N」；弹窗里逐层挑文件夹，先试算再动手，结果里写清接回几个、几个同名多份没敢认
+- 细节：扫目录跳过工程自己的 cache，同一份文件被重复扫到只算一次候选（工程目录和它的上一层一起扫时必然重叠）；接回后重探时长/宽高/fps 并重新出缩略图，代理文件跟着原片失效就顺手清掉
+- 实测：Windows x64/x86 与 Linux x64 各跑同一套——导入记大小、缺失点名、dry 不落盘、真接回、同名两份判歧义、老工程无大小只按名字认、工程附近自动扫、2.4.9 重叠诊断回归，全部通过
 **2.4.9**
 - 加：时间线上直接画重叠区间斜纹带。同一条轨道上的重叠按真实被盖住的时间段画成红色 45° 斜纹带，带宽够时中间标"叠 N"，相邻的几处自动并成一条——以前只在状态栏留一行字，得自己在轨道上找那几秒。桌面版自绘，网页版同一套算法
 - 加：桌面版「排开全部重叠」。别的复合时间线里也带着重叠时才亮，一次把主时间线与所有复合时间线里的重叠全排开；全工程干净时它不出现，排开算一步撤销，可整体退回
