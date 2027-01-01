@@ -667,6 +667,7 @@ namespace Quiddre
             lock (Gate)
             {
                 var items = new List<object>();
+                double secTotal = 0;
                 var docs = new List<(string id, TimelineDoc doc)> { (ProjectContext.MainTimelineId, ctx.Timeline) };
                 try
                 {
@@ -683,6 +684,9 @@ namespace Quiddre
                 {
                     if (doc?.Tracks == null) continue;
                     foreach (var ov in doc.FindOverlaps())
+                    {
+                        // 重叠有多长也要报：两三秒的重叠看着像动作卡了一下，半秒的重叠只是手抖
+                        secTotal += Math.Max(0, Math.Min(ov.a.End, ov.b.End) - Math.Max(ov.a.Start, ov.b.Start));
                         items.Add(new
                         {
                             timeline = id,
@@ -694,8 +698,13 @@ namespace Quiddre
                             from = Math.Round(ov.b.Start, 3),
                             to = Math.Round(ov.a.End, 3)
                         });
+                    }
                 }
-                ApiServer.Write(client, 200, new { ok = true, count = items.Count, items });
+                // bands 是当前这条时间线合并好的重叠区间，网页版照着画斜纹带
+                var bands = ctx.Timeline?.FindOverlapBands()
+                    .Select(b => new { trackId = b.trackId, track = b.trackName, from = b.from, to = b.to, count = b.count })
+                    .ToList();
+                ApiServer.Write(client, 200, new { ok = true, count = items.Count, seconds = Math.Round(secTotal, 2), bands, items });
             }
         }
 
