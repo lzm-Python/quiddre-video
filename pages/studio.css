@@ -180,6 +180,14 @@ button{background:none;border:none;cursor:pointer}
   background:linear-gradient(180deg,var(--gold),var(--gold2));
   padding:0 4px;border-radius:4px;line-height:15px;
 }
+/* 2.5.0 素材原文件不在了：整条泛红、缩略图位置放个感叹号，点一下就开「找回素材」 */
+.mat.miss{background:linear-gradient(90deg,rgba(226,114,91,.16),transparent 68%);cursor:pointer}
+.mat.miss .badge{background:linear-gradient(180deg,#e2725b,#c04a37);color:#fff}
+.mat .mthumb{
+  width:58px;height:36px;flex:0 0 58px;border-radius:6px;display:flex;
+  align-items:center;justify-content:center;font-size:15px;line-height:1;
+  color:#e2725b;background:var(--trackhead);border:1px dashed rgba(226,114,91,.55);
+}
 #dropZone{
   margin:8px;padding:14px;border:1px dashed var(--line2);border-radius:var(--r-md);
   text-align:center;color:var(--dim);font-size:12px;cursor:pointer;line-height:1.85;
