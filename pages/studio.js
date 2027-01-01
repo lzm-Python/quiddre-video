@@ -278,6 +278,52 @@ async function openRelink() {
 }
 $('#btnRelink').onclick = () => openRelink();
 
+/* 2.5.1 收纳素材：把素材收进工程自己的 media/，之后整个工程目录拷走就能打开 */
+async function openCollect() {
+  openModal('收纳素材', `
+    <div style="color:var(--dim);font-size:12px;line-height:1.7;margin-bottom:10px">
+      把工程用到的素材收进工程目录里的 <b style="color:var(--gold)">media/</b>，路径改写成工程内的位置。<br>
+      收完之后整个工程目录拷到另一台电脑、换台机器都能直接打开，不用再靠「找回素材」。
+    </div>
+    <div id="cMsg" style="font-size:12px;color:var(--dim);line-height:1.7">算一下要收多少…</div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn" id="cCopy">复制一份进去</button>
+      <button class="btn gold" id="cMove">搬进去（原位置删掉）</button>
+    </div>`, [{ t: '关掉', cls: 'btn ghost' }]);
+  try {
+    const d = await api('/api/media/collect', { dry: true });
+    const mb = szText(d.bytes);
+    $('#cMsg').innerHTML = d.total
+      ? `要收 <b>${d.total}</b> 个素材，合计 <b style="color:var(--gold)">${mb}</b>` +
+        (d.already ? `；另有 ${d.already} 个已经在 media/ 里` : '') +
+        (d.missing ? `<br><span style="color:#e2725b">${d.missing} 个原文件已经不在了，这次收不了，先去「找回素材」</span>` : '')
+      : `没有要收的（${d.already} 个已经在工程目录里）` + (d.missing ? `，${d.missing} 个原文件缺失` : '');
+    if (!d.total) { $('#cCopy').disabled = true; $('#cMove').disabled = true; }
+  } catch (e) { $('#cMsg').textContent = '算不出来：' + e.message; }
+
+  async function run(move) {
+    $('#cMsg').textContent = move ? '正在搬…' : '正在复制…';
+    try {
+      const r = await api('/api/media/collect', { move });
+      $('#cMsg').innerHTML = `已收进 <b>${r.done}</b> 个，${szText(r.movedBytes)}，落在<br>${esc(r.mediaDir)}`;
+      toast(`收纳 ${r.done} 个素材`);
+      await reload();
+    } catch (e) { $('#cMsg').textContent = '失败：' + e.message; }
+  }
+  $('#cCopy').onclick = () => run(false);
+  $('#cMove').onclick = () => run(true);
+}
+$('#btnCollect').onclick = () => openCollect();
+
+/* 体积说人话：几千字节别写成 0.0 MB */
+function szText(b) {
+  b = Number(b) || 0;
+  if (b < 1024) return b + ' B';
+  if (b < 1048576) return Math.round(b / 1024) + ' KB';
+  if (b < 1073741824) return (b / 1048576).toFixed(1) + ' MB';
+  return (b / 1073741824).toFixed(2) + ' GB';
+}
+
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 
 /* 把素材加到时间线：视频/图片进主轨末尾，音频进音频轨，自动追加不重叠 */
