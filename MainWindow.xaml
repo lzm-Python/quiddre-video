@@ -34,6 +34,7 @@
                     <Button x:Name="BtnOpen" Style="{StaticResource ToolBtn}" Content="打开项目" Click="OnOpenProject"/>
                     <Button x:Name="BtnPack" Style="{StaticResource ToolBtn}" Content="存成单文件" Click="OnPackArchive" ToolTip="打包成一个 .qvd，素材一起装进去，双击就能打开"/>
                     <Button x:Name="BtnCollect" Style="{StaticResource ToolBtn}" Content="收纳素材" Click="OnCollectMedia" ToolTip="把素材收进工程自己的 media 目录：整个工程目录拷到别的电脑也能直接打开"/>
+                    <Button x:Name="BtnAudit" Style="{StaticResource ToolBtn}" Content="自检瘦身" Click="OnAuditMedia" ToolTip="查一遍：没被时间线用到的素材、和别的素材一模一样的重复份、media 目录里没人认的文件，列清单确认后再删"/>
                     <Button x:Name="BtnImport" Style="{StaticResource ToolBtn}" Content="导入素材" Click="OnImport"/>
                     <Button x:Name="BtnSeq" Style="{StaticResource ToolBtn}" Content="复合片段" Click="OnSeqMenu"
                             ToolTip="把选中的片段（含挂在它下面的字幕、贴图）打包成一条子时间线；双击复合片段进入编辑"/>
