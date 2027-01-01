@@ -241,9 +241,12 @@
 
         <Border Grid.Row="3" Background="#141417" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
             <DockPanel Margin="10,0" LastChildFill="True">
-                <Button x:Name="BtnTidy" DockPanel.Dock="Right" Style="{StaticResource ToolBtn}" Content="排开重叠处"
+                <Button x:Name="BtnTidy" DockPanel.Dock="Right" Style="{StaticResource ToolBtn}" Content="排开此线重叠"
                         Visibility="Collapsed" Margin="8,0,0,0" Click="OnTidyOverlaps"
                         ToolTip="把当前这条时间线里叠在一起的片段按先后排开：只挪起点，时长、入点、速度都不动，按撤销可退回"/>
+                <Button x:Name="BtnTidyAll" DockPanel.Dock="Right" Style="{StaticResource ToolBtn}" Content="排开全部重叠"
+                        Visibility="Collapsed" Margin="8,0,0,0" Click="OnTidyAllOverlaps"
+                        ToolTip="主时间线和所有复合片段里的时间线一起排开：只挪起点，时长、入点、速度都不动，主时间线按撤销可退回"/>
                 <TextBlock x:Name="FfmpegLabel" DockPanel.Dock="Right" Text="" Foreground="#5C5C66" FontSize="10"
                            VerticalAlignment="Center" MaxWidth="300" TextTrimming="CharacterEllipsis" Margin="8,0,0,0"/>
                 <TextBlock x:Name="StatusText" Text="就绪" Foreground="{StaticResource Muted}" FontSize="11"
