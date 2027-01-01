@@ -216,6 +216,8 @@ namespace Quiddre
                     // 2.5.0：素材找回（只读列表 + 按文件夹扫描重连，dry 只报不改）
                     case "GET /media/missing": MediaMissing(client); return true;
                     case "POST /media/relink": MediaRelinkApi(client, body); return true;
+                    // 2.5.1：素材收纳（收进工程 media/，整个目录拷走就能换机器打开）
+                    case "POST /media/collect": MediaCollectApi(client, body); return true;
                     case "POST /text/set": TextSet(client, body); return true;
                     case "POST /text/ripple": TextRipple(client, body); return true;
                     case "GET /hw": HwEncoders(client); return true;
@@ -776,6 +778,49 @@ namespace Quiddre
                     }).ToList(),
                     ambiguous = plan.Ambiguous.Select(a => new { name = a.Name, from = a.OldPath, candidates = a.Candidates }).ToList(),
                     notFound = plan.NotFound.Select(n => new { id = n.Id, name = n.Name, path = n.Path }).ToList()
+                });
+            }
+        }
+
+        /// <summary>
+        /// 2.5.1 素材收纳：把工程用到的素材收进工程目录的 media/ 里，路径改成工程内位置，
+        /// 收完整个工程目录拷到另一台电脑就能直接打开。dry=true 只算要复制多少、不落盘。
+        /// move=true 复制成功后删原文件（原片搬进工程，不再占两处空间）。
+        /// </summary>
+        static void MediaCollectApi(TcpClient client, string body)
+        {
+            var req = Parse<CollectReq>(body);
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var plan = Quiddre.MediaCollect.Scan(ctx);
+                int done = 0;
+                if (req?.Dry != true && plan.Items.Count > 0)
+                {
+                    done = Quiddre.MediaCollect.Run(ctx, plan, req?.Move == true);
+                    Save();
+                }
+                ApiServer.Write(client, 200, new
+                {
+                    ok = true,
+                    dry = req?.Dry == true,
+                    mediaDir = ctx.MediaDir,
+                    total = plan.Items.Count,
+                    bytes = plan.Bytes,
+                    done = req?.Dry == true ? plan.Items.Count : done,
+                    movedBytes = req?.Dry == true ? plan.Bytes : plan.MovedBytes,
+                    already = plan.Already.Count,
+                    missing = plan.Missing.Count,
+                    items = plan.Items.Select(i => new
+                    {
+                        id = i.Id,
+                        name = i.Name,
+                        from = i.From,
+                        to = i.To,
+                        bytes = i.Bytes,
+                        action = i.Action
+                    }).ToList(),
+                    stillMissing = plan.Missing.Select(m => new { id = m.Id, name = m.Name, path = m.Path }).ToList()
                 });
             }
         }
@@ -2382,6 +2427,7 @@ namespace Quiddre
             public bool Dry { get; set; }
             public bool Nearby { get; set; }
         }
+        public class CollectReq { public bool Dry { get; set; } public bool Move { get; set; } }
         public class PreviewReq { public int Width { get; set; } }
         public class RenderReq
         {
