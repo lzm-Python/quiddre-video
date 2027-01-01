@@ -77,7 +77,9 @@ async function checkOverlaps() {
     const r = await api('/api/overlaps');
     const cur = (S.tl && S.tl.id) || '';
     overlapsHere = (r.items || []).filter(x => !cur || x.timeline === cur).length;
-    showOverlapBar(r.count || 0, r.items && r.items[0]);
+    const nb = (r.bands || []).map(b => b.trackId + b.from + '-' + b.to + 'x' + b.count).join('|');
+    if (nb !== S.ovBandKey) { S.ovBandKey = nb; S.ovBands = r.bands || []; renderTL(); }
+    showOverlapBar(r.count || 0, r.items && r.items[0], r.count - overlapsHere, r.seconds || 0);
     if (!r.count) { overlapsWarned = ''; return; }
     const key = r.items.map(x => x.timeline + x.a.id + x.b.id).join('|');
     if (key === overlapsWarned) return;
@@ -89,8 +91,9 @@ async function checkOverlaps() {
 }
 
 /* 底部一条窄提示条：说清有几处，并给一个能点的"排开重叠处"。
-   toast 会自己消失，重叠这事得一直挂在眼前，直到真排开。 */
-function showOverlapBar(n, first) {
+   toast 会自己消失，重叠这事得一直挂在眼前，直到真排开。
+   复合片段里的重叠在当前这条上点不动，所以另外给一个「排开全部」。 */
+function showOverlapBar(n, first, others, seconds) {
   let bar = document.getElementById('ovBar');
   if (!n) { if (bar) bar.remove(); return; }
   if (!bar) {
@@ -98,37 +101,52 @@ function showOverlapBar(n, first) {
     bar.id = 'ovBar';
     bar.className = 'ovbar';
     bar.innerHTML = '<span id="ovTxt"></span><button id="ovFix" type="button">排开重叠处</button>' +
+                    '<button id="ovFixAll" type="button">排开全部</button>' +
                     '<button id="ovX" type="button" title="先不管，只是收起来">×</button>';
     document.body.appendChild(bar);
     bar.querySelector('#ovX').onclick = () => bar.classList.add('off');
-    bar.querySelector('#ovFix').onclick = () => tidyOverlaps();
+    bar.querySelector('#ovFix').onclick = () => tidyOverlaps(false);
+    bar.querySelector('#ovFixAll').onclick = () => tidyOverlaps(true);
   }
   bar.classList.remove('off');
   const where = first
     ? (first.timelineName === '时间线 01' || !first.timelineName ? first.track : first.timelineName + ' · ' + first.track)
       + ' ' + (first.from || 0).toFixed(2) + 's 处'
     : '';
-  bar.querySelector('#ovTxt').textContent = n === 1
+  const secTxt = seconds >= 0.05 ? `，占了 ${seconds.toFixed(2)}s` : '';
+  bar.querySelector('#ovTxt').textContent = (n === 1
     ? `这条轨道里有两段叠在一起（${where}），后放的那段会把前一段盖住`
-    : `有 ${n} 处同轨重叠（先是 ${where}），后放的那段会把前一段盖住`;
+    : `有 ${n} 处同轨重叠（先是 ${where}${secTxt}），后放的那段会把前一段盖住`)
+    + (others > 0 ? `；另 ${others} 处在复合片段里` : '');
   const fix = bar.querySelector('#ovFix');
   fix.disabled = false;
   fix.textContent = '排开重叠处';
+  const fixAll = bar.querySelector('#ovFixAll');
+  fixAll.style.display = others > 0 ? '' : 'none';
+  fixAll.disabled = false;
+  fixAll.textContent = '排开全部';
 }
 
-/* 排开：只动起点，时长/入点/速度不动；排开之后重叠没了，提示条自己收起来。 */
-async function tidyOverlaps() {
+/* 排开：只动起点，时长/入点/速度不动；排开之后重叠没了，提示条自己收起来。
+   all=true 连复合片段里的时间线一起排。 */
+async function tidyOverlaps(all) {
   const bar = document.getElementById('ovBar');
   const fix = bar && bar.querySelector('#ovFix');
-  if (fix) { fix.disabled = true; fix.textContent = '正在排…'; }
+  const fixAll = bar && bar.querySelector('#ovFixAll');
+  if (all && fixAll) { fixAll.disabled = true; fixAll.textContent = '正在排…'; }
+  else if (fix) { fix.disabled = true; fix.textContent = '正在排…'; }
   try {
-    const r = await api('/api/timeline/tidy', { timelineId: (S.tl && S.tl.id) || '', all: false });
+    const r = all
+      ? await api('/api/timeline/tidy', { all: true })
+      : await api('/api/timeline/tidy', { timelineId: (S.tl && S.tl.id) || '', all: false });
     if (r.moved) toast(`排开了 ${r.moved} 处（只挪起点，时长和入点没动）`, 3000);
-    else toast('这条时间线没有重叠，进到复合片段里再排', 3000);
+    else toast(all ? '全工程没有同轨重叠' : '这条时间线没有重叠，进到复合片段里再排', 3000);
+    if (all && fixAll) { fixAll.disabled = false; fixAll.textContent = '排开全部'; }
     await reload();
   } catch (e) {
     toast('排开失败：' + (e && e.message ? e.message : e), 3000);
-    if (fix) { fix.disabled = false; fix.textContent = '排开重叠处'; }
+    if (all && fixAll) { fixAll.disabled = false; fixAll.textContent = '排开全部'; }
+    else if (fix) { fix.disabled = false; fix.textContent = '排开重叠处'; }
   }
 }
 
@@ -250,7 +268,7 @@ function renderTL() {
           <button data-act="del" title="删除轨道">✕</button>
         </div>
       </div>
-      <div class="lane" data-track="${tr.id}">${clips}</div>
+      <div class="lane" data-track="${tr.id}">${clips}${bandHTML(tr.id)}</div>
     </div>`;
   }).join('');
 
@@ -258,6 +276,19 @@ function renderTL() {
   updatePlayhead();
   $('#tlInfo').textContent = `总长 ${len.toFixed(2)}s · ${S.tl.tracks.reduce((n,t)=>n+t.clips.length,0)} 个片段`;
   $('#totT').textContent = fmt(len);
+}
+
+/* 同轨重叠在轨道上画一条斜纹带：光靠底部提示条说"有 3 处"，人还得自己在几秒里找。
+   带子按内核合并好的区间画，落在哪段、叠了几处，一眼就看得到。 */
+function bandHTML(trackId) {
+  return (S.ovBands || []).filter(b => b.trackId === trackId).map(b => {
+    const x = b.from * S.pps;
+    const w = Math.max(3, (b.to - b.from) * S.pps);
+    return `<div class="ovband" style="left:${x}px;width:${w}px"
+        title="同轨重叠 ${b.from.toFixed(2)}s–${b.to.toFixed(2)}s，叠 ${b.count} 处，拖动时会顶住">
+      ${w > 34 ? `<span>叠 ${b.count}</span>` : ''}
+    </div>`;
+  }).join('');
 }
 function clipHTML(c, type) {
   const x = c.start * S.pps, w = Math.max(6, c.duration * S.pps);
