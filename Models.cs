@@ -569,6 +569,44 @@ namespace Quiddre
         }
 
         /// <summary>
+        /// 把同轨重叠压成一条条"区间带"：同一条轨道上挨着的几处重叠并成一段，
+        /// 时间线照着带子画斜纹就行，不用一角一角去比。带的起止是被盖住的真实时间段，
+        /// count 是这段里叠了几处，宽度太窄时也得留得下 2px，不然人根本看不见。
+        /// </summary>
+        public List<(string trackId, string trackName, double from, double to, int count)> FindOverlapBands()
+        {
+            var list = new List<(string, string, double, double, int)>();
+            foreach (var t in Tracks)
+            {
+                if (t?.Clips == null) continue;
+                var cs = t.Clips.Where(c => c != null && string.IsNullOrEmpty(c.ParentId))
+                                .OrderBy(c => c.Start).ThenBy(c => c.End).ToList();
+                double from = 0, to = 0;
+                int cnt = 0;
+                for (int i = 0; i < cs.Count; i++)
+                    for (int j = i + 1; j < cs.Count; j++)
+                    {
+                        if (cs[j].Start >= cs[i].End - 0.001) break;
+                        var a = Math.Round(Math.Max(cs[i].Start, cs[j].Start), 3);
+                        var b = Math.Round(Math.Min(cs[i].End, cs[j].End), 3);
+                        if (b - a <= 0.001) continue;
+                        if (cnt > 0 && a <= to + 0.01)
+                        {
+                            to = Math.Max(to, b);
+                            cnt++;
+                        }
+                        else
+                        {
+                            if (cnt > 0) list.Add((t.Id, t.Name, from, to, cnt));
+                            from = a; to = b; cnt = 1;
+                        }
+                    }
+                if (cnt > 0) list.Add((t.Id, t.Name, from, to, cnt));
+            }
+            return list;
+        }
+
+        /// <summary>
         /// 把同轨重叠排开：每条轨道按起点顺一遍，后一段顶到前一段末尾，依次往后顺推。
         /// 只动起点——时长、入点、速度一概不碰，排开是腾地方，不是重新剪一遍。
         /// 只有用户明确点"排开重叠处"才跑，打开工程时绝不自动调这个。
