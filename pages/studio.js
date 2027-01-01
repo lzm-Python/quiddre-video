@@ -315,6 +315,62 @@ async function openCollect() {
 }
 $('#btnCollect').onclick = () => openCollect();
 
+/* 2.5.2 自检瘦身：没被时间线用到的、和别的素材一模一样的、media/ 里没人认的，列清单再删 */
+async function openAudit() {
+  openModal('自检瘦身', `
+    <div style="color:var(--dim);font-size:12px;line-height:1.7;margin-bottom:10px">
+      查三样东西：<b style="color:var(--gold)">没被时间线用到</b>的素材、
+      <b style="color:var(--gold)">和另一份一模一样</b>的重复份、
+      <b style="color:var(--gold)">media/ 里没人认</b>的散文件。<br>
+      清理只动工程自己 media/ 里的文件，外面路径一概不碰；在用的素材默认保留一份。
+    </div>
+    <div id="aMsg" style="font-size:12px;color:var(--dim);line-height:1.7">正在查…</div>
+    <div id="aList" style="max-height:220px;overflow:auto;margin-top:8px;font-size:12px"></div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn gold" id="aAll">全部清理</button>
+      <button class="btn" id="aOrphan">只清孤儿文件</button>
+    </div>`, [{ t: '关掉', cls: 'btn ghost' }]);
+  let d = null;
+  try {
+    d = await api('/api/media/audit');
+    const parts = [];
+    if (d.unused) parts.push(`没用到 ${d.unused} 个（${byteNote(d.unusedBytes)}）`);
+    if (d.dup) parts.push(`重复 ${d.dup} 个（${byteNote(d.dupBytes)}）`);
+    if (d.orphan) parts.push(`孤儿文件 ${d.orphan} 个（${szText(d.orphanBytes)}）`);
+    $('#aMsg').innerHTML = d.count
+      ? parts.join('　') + `<br>合计能省 <b style="color:var(--gold)">${szText(d.freedBytes)}</b>`
+      : '工程很干净：没有多余的素材，media 里也没有没人认的文件。';
+    $('#aList').innerHTML = (d.items || []).slice(0, 60).map(i => {
+      const tag = i.kind === 'unused' ? '没用到' : (i.kind === 'dup' ? '重复' : '孤儿');
+      const color = i.kind === 'orphan' ? '#e2725b' : (i.kind === 'dup' ? '#c9a227' : 'var(--dim)');
+      return `<div style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,.05);display:flex;gap:8px">
+        <span style="color:${color};flex:0 0 44px">${tag}</span>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(i.path)}">${esc(i.name)}</span>
+        <span style="color:var(--dim);flex:0 0 auto">${i.bytes ? szText(i.bytes) : '不省盘'}</span>
+      </div>`;
+    }).join('') || '';
+    if (!d.count) { $('#aAll').disabled = true; $('#aOrphan').disabled = true; }
+  } catch (e) { $('#aMsg').textContent = '查不出来：' + e.message; }
+
+  async function clean(all) {
+    $('#aMsg').textContent = '正在清理…';
+    try {
+      const r = await api('/api/media/audit/clean', all
+        ? { unused: true, dup: true, orphan: true }
+        : { unused: false, dup: false, orphan: true });
+      $('#aMsg').innerHTML = `摘掉 <b>${r.removed}</b> 条素材、删了 <b>${r.filesDeleted}</b> 个文件，省出 <b style="color:var(--gold)">${szText(r.freedBytes)}</b>` +
+        (r.left ? `<br>还剩 ${r.left} 项（多是文件在外部路径上的，只清列表不省盘）` : '');
+      $('#aList').innerHTML = '';
+      $('#aAll').disabled = true; $('#aOrphan').disabled = true;
+      toast(all ? '瘦身完成' : '孤儿文件已清');
+      await reload();
+    } catch (e) { $('#aMsg').textContent = '失败：' + e.message; }
+  }
+  $('#aAll').onclick = () => clean(true);
+  $('#aOrphan').onclick = () => clean(false);
+}
+$('#btnAudit').onclick = () => openAudit();
+
 /* 体积说人话：几千字节别写成 0.0 MB */
 function szText(b) {
   b = Number(b) || 0;
@@ -323,6 +379,8 @@ function szText(b) {
   if (b < 1073741824) return (b / 1048576).toFixed(1) + ' MB';
   return (b / 1073741824).toFixed(2) + ' GB';
 }
+/* 自检用：外部路径上的只清列表、不省盘，别写成 0 B */
+const byteNote = b => (Number(b) > 0 ? szText(b) : '文件在外部');
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 
