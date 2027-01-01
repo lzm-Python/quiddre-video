@@ -219,11 +219,15 @@ namespace Quiddre
                 var k = key.ToString();
                 // 按钮只排当前这条时间线，所以在别的时间线里的重叠不亮按钮
                 if (BtnTidy != null) BtnTidy.Visibility = here > 0 ? Visibility.Visible : Visibility.Collapsed;
+                // 全部排开：只有别的时间线里也有重叠才亮，免得只有一个按钮时还多摆一个
+                if (BtnTidyAll != null)
+                    BtnTidyAll.Visibility = (n - here) > 0 ? Visibility.Visible : Visibility.Collapsed;
                 if (k == _overlapKey) return;
                 _overlapKey = k;
                 if (n > 0)
                     Status($"注意：有 {n} 处同轨重叠（先是 {where}），后放的那段会盖住前一段。"
-                           + (here > 0 ? "要排开就点右边的「排开重叠处」，" : "进到那条时间线里再排，")
+                           + (here > 0 ? $"要排开点右边的「排开此线重叠」，这条里占 {here} 处；" : "进到那条时间线里再排，")
+                           + ((n - here) > 0 ? "别的复合时间线里还有，点「排开全部重叠」一次排完。" : "")
                            + "拖动时会顶住，旧位置不自动改。");
             }
             catch { }
@@ -273,6 +277,77 @@ namespace Quiddre
                 BuildProps(null);
                 MarkDirty();
                 Status($"排开了 {moved.Count} 处同轨重叠（只挪起点，时长和入点没动），按撤销可退回");
+            }
+            finally { _suppressUndo = false; }
+            _overlapKey = null;
+            ReportOverlaps();
+        }
+
+        /// <summary>
+        /// 主时间线加所有复合片段里的时间线，一次全排开。
+        /// 2.4.8 的按钮只管屏幕上这条，重叠藏在复合片段里就得双击进去一条条点，
+        /// 一个工程套三四层时根本点不完，所以给一个"全部"的入口。
+        /// 一样只挪起点；撤销栈只覆盖主时间线这一步，子时间线是随文件存的。
+        /// </summary>
+        void OnTidyAllOverlaps(object sender, RoutedEventArgs e)
+        {
+            var ctx = _ctx;
+            if (ctx?.Timeline == null) return;
+
+            // 先干跑：全工程一处都没有就别往撤销栈里塞空步
+            var planHere = ctx.Timeline.TidyOverlaps(false).Count;
+            var planElse = 0;
+            var lines = 0;
+            var others = new List<(string id, TimelineDoc doc)>();
+            try
+            {
+                foreach (var f in Directory.GetFiles(ctx.SeqDir, "*.json"))
+                {
+                    var id = Path.GetFileNameWithoutExtension(f);
+                    if (id.StartsWith("_") || id == ProjectContext.MainTimelineId || id == ctx.CurrentTimelineId) continue;
+                    var d = ctx.LoadTimeline(id);
+                    if (d?.Tracks == null) continue;
+                    var n = d.TidyOverlaps(false).Count;
+                    if (n <= 0) continue;
+                    planElse += n;
+                    lines++;
+                    others.Add((id, d));
+                }
+            }
+            catch { }
+
+            if (planHere + planElse == 0)
+            {
+                Status("全工程没有同轨重叠，不用排");
+                ReportOverlaps();
+                return;
+            }
+
+            PushUndo(true);
+            _suppressUndo = true;
+            try
+            {
+                var movedHere = planHere > 0 ? ctx.Timeline.TidyOverlaps(true).Count : 0;
+                if (movedHere > 0)
+                {
+                    ctx.Save();
+                    Timeline.Doc = ctx.Timeline;
+                    Timeline.Selected = null;
+                    _selected = null;
+                    Timeline.InvalidateVisual();
+                    BuildProps(null);
+                    MarkDirty();
+                }
+                var movedElse = 0;
+                foreach (var (_, doc) in others)
+                {
+                    var m = doc.TidyOverlaps(true);
+                    if (m.Count == 0) continue;
+                    ctx.SaveTimeline(doc);
+                    movedElse += m.Count;
+                }
+                Status($"全工程排开 {movedHere + movedElse} 处重叠（主时间线 {movedHere} 处、{lines} 条复合时间线 {movedElse} 处），"
+                       + "只挪起点，时长和入点没动；主时间线这步按撤销可退回");
             }
             finally { _suppressUndo = false; }
             _overlapKey = null;
