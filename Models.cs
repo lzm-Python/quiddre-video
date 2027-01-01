@@ -37,6 +37,10 @@ namespace Quiddre
         public bool HasAudio { get; set; }
         public string Thumb { get; set; }
 
+        /// <summary>原片字节数。2.5.0 起导入时记下来，找回素材时靠"文件名 + 大小"认人；
+        /// 老工程没这个字段就是 0，只能按文件名唯一匹配。</summary>
+        public long SizeBytes { get; set; }
+
         /// <summary>代理文件路径。素材原片太大、解码跟不上时，预览走这份低码率副本，导出仍然用原片。</summary>
         public string ProxyPath { get; set; }
         /// <summary>代理的高度（360 / 480 / 720），界面上标出来，免得用户以为画质掉了。</summary>
