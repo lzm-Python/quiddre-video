@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.5.0**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.5.1**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.5.0-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.5.0-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.5.0-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.5.0-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.5.0-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.5.0-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.5.0-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.24 MB |
-| `QuiddreVideo-2.5.0-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.28 MB |
+| `QuiddreVideo-2.5.1-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.5.1-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.5.1-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.5.1-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.5.1-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.5.1-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.5.1-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.25 MB |
+| `QuiddreVideo-2.5.1-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.28 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -238,6 +238,16 @@ QuiddreVideo.exe --selftest
 
 ## 更新记录
 
+**2.5.1**
+- 加：素材收纳。素材散在别的盘、别的文件夹，工程一拷走就断链，这一版给了个一劳永逸的办法——顶栏「收纳素材」把工程用到的素材统一收进工程目录下的 `media/`，顺手把素材路径改写成工程内的位置。之后整个工程文件夹拷到另一台电脑、另一个盘，打开就能用
+- 加：收的时候自己选。复制一份进去（原片留在原地，多占一份空间）还是搬移（原位置删掉）。确认框写清件数、体积、收纳后的目录，几千字节就写 `12 KB`，不再写成 `0.0 MB`
+- 加：同名不打架。`media/` 里已经有同名同大小的一份，直接认那一份不再复制；同名但大小不同的，自动落成 `red-2.mp4` 这种带序号的名字，谁都不覆盖
+- 加：缺的先跳过。原文件已经不在的素材不挡别的素材，收完回话还剩几个缺失、先去「找回素材」补
+- 加：`GET/POST` 一对——`POST /api/media/collect`，body `dry`（只算不落盘）/ `move`（搬移），返回 `total` / `bytes` / `done` / `movedBytes` / `already` / `missing` / `items[]` / `stillMissing[]`，网页与桌面共用同一份 `QuiddreVideo\MediaCollect.cs`
+- 加：打包前先报体积。「存成单文件」会先把素材件数与总体积算给你看，素材都在别的盘时提示可以先收纳
+- 改：找回归属更稳。硬盘上同时躺着好几份同名同大小的文件时，工程自己 `media/` 里那份优先被认——那是收纳进来的，本来就该是它
+- 加：网页版素材库标题栏多了「收纳」按钮，试算 → 复制/搬移 → 回显落点，和桌面版同一套逻辑
+- 实测：Windows x64/x86 与 Linux x64 各跑同一套——dry 不建目录、复制、原片还在、重复收纳认已有、同名不同大小加后缀、搬移删原片、缺失跳过、整个工程目录拷到别处再一次性找回、2.5.0 缺失与重叠诊断回归，全部通过
 **2.5.0**
 - 加：素材找回。素材挪了位置、换了盘、整个目录改了名以后，工程里记的绝对路径就废了，打开只剩一片黑。这一版按「文件名 + 原片大小」认人：`QuiddreVideo\MediaRelink.cs` 一套核心，桌面版、网页版、打开工程时的自动扫描全走它
 - 加：导入素材时记下原片字节数（`MediaItem.SizeBytes`）。老工程没这个数，就只按文件名唯一匹配，界面上标明"大小没对上"
