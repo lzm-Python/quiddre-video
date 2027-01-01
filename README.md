@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.5.1**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.5.2**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.5.1-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.5.1-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.5.1-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.5.1-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.5.1-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.5.1-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.5.1-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.25 MB |
-| `QuiddreVideo-2.5.1-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.28 MB |
+| `QuiddreVideo-2.5.2-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.5.2-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.5.2-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.5.2-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.5.2-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.5.2-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.5.2-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.25 MB |
+| `QuiddreVideo-2.5.2-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.29 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -238,6 +238,15 @@ QuiddreVideo.exe --selftest
 
 ## 更新记录
 
+**2.5.2**
+- 加：工程自检瘦身。顶栏「收纳素材」右边加了「自检瘦身」，一次查三类问题：所有时间线（含嵌套的子时间线）里一条都没用到的素材、和另一份一模一样的重复份、`media/` 里没人认的散文件。弹窗把各多少个、各占多少体积、合计能省多少写清楚，再让你选「全部清理」/「只清孤儿文件」/「什么都不做」
+- 加：重复怎么认。大小相同 + 首尾各 64 KB 指纹一致才当重复，默认保留「在用的那份」，都同款时保留 `media/` 里那份。同一条素材既没用到又重复时只报一次，重复优先——以前会被算成两条
+- 加：只删自己的。清理只动工程自己 `media/` 里的文件，工程外路径一概不删，那类只从素材表摘掉，弹窗里写明「文件在外部，只清列表不省盘」，不再写成 `0 B`
+- 加：清完收尾。摘素材表、删文件、清掉因此空了的目录、重存工程、刷素材库、状态栏报「摘掉 N 条素材、删了 M 个文件，省出 X」
+- 加：`GET /api/media/audit`（`unused` / `dup` / `orphan` 三类计数与 `items[]` 明细）、`POST /api/media/audit/clean`（body `unused` / `dup` / `orphan` 三个开关，返回 `removed` / `filesDeleted` / `freedBytes` / `left`），核心在 `QuiddreVideo\MediaAudit.cs`
+- 加：网页版素材库「收纳」右边多了「瘦身」，清单逐条列出（标签 + 名称 + 体积），底下「全部清理」/「只清孤儿文件」，清完直接刷新工程
+- 改：桌面素材库删完素材不刷新、还挂着已删条目，已修
+- 实测：Windows x64/x86 与 Linux x64 各跑同一套 25 项——外部文件不计省盘、收纳后计入、外部同名副本认成重复且保留在用那份、塞进 `media/` 的散文件认成孤儿、只清孤儿不动素材表、全部清理后时间线与在用素材完好，2.5.1 收纳与 2.4.7 重叠诊断回归，全部通过
 **2.5.1**
 - 加：素材收纳。素材散在别的盘、别的文件夹，工程一拷走就断链，这一版给了个一劳永逸的办法——顶栏「收纳素材」把工程用到的素材统一收进工程目录下的 `media/`，顺手把素材路径改写成工程内的位置。之后整个工程文件夹拷到另一台电脑、另一个盘，打开就能用
 - 加：收的时候自己选。复制一份进去（原片留在原地，多占一份空间）还是搬移（原位置删掉）。确认框写清件数、体积、收纳后的目录，几千字节就写 `12 KB`，不再写成 `0.0 MB`
