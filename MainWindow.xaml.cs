@@ -735,10 +735,83 @@ namespace Quiddre
             catch (Exception ex) { MessageBox.Show(this, "打开失败：" + ex.Message); }
         }
 
+        /// <summary>
+        /// 2.5.1 素材收纳：把素材收进工程自己的 media 目录，路径改成工程内位置。
+        /// 收完整个工程目录拷到另一台电脑就能直接打开，不用再靠"素材找回"。
+        /// </summary>
+        void OnCollectMedia(object sender, RoutedEventArgs e)
+        {
+            if (_ctx == null) return;
+            CollectPlan plan;
+            try { plan = MediaCollect.Scan(_ctx); }
+            catch (Exception ex) { MessageBox.Show(this, "读素材失败：" + ex.Message); return; }
+
+            if (plan.Items.Count == 0)
+            {
+                var tip = plan.Missing.Count > 0
+                    ? $"没有可收纳的素材：{plan.Missing.Count} 个素材的原文件已经不在了，先右键素材库用「按文件夹批量重新定位」把它们找回来。"
+                    : $"素材都已经在工程目录里了（{plan.Already.Count} 个），这个工程拷走就能打开。";
+                MessageBox.Show(this, tip, "收纳素材");
+                return;
+            }
+
+            var mb = SizeText(plan.Bytes);
+            var ask = $"要把 {plan.Items.Count} 个素材收进工程目录吗？合计 {mb}。\n\n" +
+                      $"是：复制一份进去（原文件留在原地，多占 {mb}）\n" +
+                      "否：搬进去（原位置的文件会被删除）\n" +
+                      "取消：什么都不做\n\n" +
+                      (plan.Missing.Count > 0 ? $"另外还有 {plan.Missing.Count} 个素材原文件已经不在了，这次收不了。\n" : "") +
+                      $"收纳后工程目录：{_ctx.MediaDir}";
+            var r = MessageBox.Show(this, ask, "收纳素材", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (r == MessageBoxResult.Cancel) return;
+            var move = r == MessageBoxResult.No;
+
+            Mouse.OverrideCursor = Cursors.Wait;
+            int done;
+            try { done = MediaCollect.Run(_ctx, plan, move); }
+            catch (Exception ex) { Mouse.OverrideCursor = null; MessageBox.Show(this, "收纳失败：" + ex.Message); return; }
+            Mouse.OverrideCursor = null;
+
+            MediaList.Items.Refresh();
+            RefreshMediaCount();
+            _ctx.Save();
+            var got = SizeText(plan.MovedBytes);
+            Status($"收纳素材：{done} 个已收进 media/（{got}，{(move ? "搬移" : "复制")}）" +
+                   (plan.Missing.Count > 0 ? $"，{plan.Missing.Count} 个原文件缺失没收" : ""));
+            BuildProps(_selected);
+        }
+
+        /// <summary>体积说人话：不到 1 MB 就别写成 0.0 MB。</summary>
+        static string SizeText(long bytes)
+        {
+            if (bytes < 1024) return $"{bytes} B";
+            if (bytes < 1024L * 1024) return $"{bytes / 1024.0:F0} KB";
+            if (bytes < 1024L * 1024 * 1024) return $"{bytes / 1024.0 / 1024.0:F1} MB";
+            return $"{bytes / 1024.0 / 1024.0 / 1024.0:F2} GB";
+        }
+
         /// <summary>把当前工程（不管它来自文件夹还是 .qvd）另存成一个内嵌素材的单文件。</summary>
         void OnPackArchive(object sender, RoutedEventArgs e)
         {
             if (_ctx == null) return;
+            // 先算一下要塞进去多少：素材大的工程打出来会很大，打之前得让人心里有数
+            long bytes = 0; int n = 0;
+            foreach (var m in _ctx.Materials)
+            {
+                if (string.IsNullOrWhiteSpace(m.Path) || m.Missing) continue;
+                try { bytes += new FileInfo(m.Path).Length; n++; } catch { }
+            }
+            var est = SizeText(bytes);
+            if (n == 0)
+            {
+                MessageBox.Show(this, "这个工程还没有能装进包里的素材（或者原文件都不在了）。", "打包成单文件");
+                return;
+            }
+            var go = MessageBox.Show(this,
+                $"会把 {n} 个素材一起装进 .qvd，素材合计 {est}，打好之后大概也是这个体积。\n\n" +
+                "素材都在别的盘、体积又大的话，也可以先用顶栏「收纳素材」收进工程目录，再整个目录拷走。\n\n继续打包吗？",
+                "打包成单文件", MessageBoxButton.OKCancel, MessageBoxImage.Information);
+            if (go != MessageBoxResult.OK) return;
             var sfd = new SaveFileDialog
             {
                 Title = "打包成单文件（素材一起装进去）",
