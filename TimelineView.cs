@@ -103,6 +103,9 @@ namespace Quiddre
             if (Doc == null) return;
 
             DrawRuler(dc);
+            // 同轨重叠在时间线上直接画成红色斜纹带：光靠状态栏一句话，人得自己在轨道上找那几秒，
+            // 一带子盖上去，哪里叠、叠多长一眼就能看见。带子只画不改位置。
+            var bands = Doc.FindOverlapBands();
             double y = RulerH;
             foreach (var track in Doc.Tracks)
             {
@@ -117,6 +120,12 @@ namespace Quiddre
                     var x2 = HeaderW + clip.End * Pps - ScrollX;
                     if (x2 < HeaderW || x1 > ActualWidth) continue;
                     DrawClip(dc, clip, x1, y + 5, Math.Max(3, x2 - x1), h - 11, clip == Selected);
+                }
+                foreach (var band in bands)
+                {
+                    if (band.trackId != track.Id) continue;
+                    DrawOverlapBand(dc, HeaderW + band.from * Pps - ScrollX,
+                                    HeaderW + band.to * Pps - ScrollX, y + 5, h - 11, band.count);
                 }
                 y += h;
             }
@@ -226,6 +235,39 @@ namespace Quiddre
             {
                 dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xF2, 0xC9, 0x5C)), null, new Rect(x - 3, y + h / 2 - 9, 3, 18));
                 dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xF2, 0xC9, 0x5C)), null, new Rect(x + w, y + h / 2 - 9, 3, 18));
+            }
+        }
+
+        /// <summary>
+        /// 画一处同轨重叠：半透明红底 + 45° 斜纹 + 细边，宽度够时写上"叠 N"。
+        /// 斜纹是为了在缩略图上也能看清——纯红底压在胶片条上会被画面糊掉。
+        /// </summary>
+        void DrawOverlapBand(DrawingContext dc, double x1, double x2, double y, double h, int count)
+        {
+            if (h < 4) return;
+            var a = Math.Max(HeaderW, x1);
+            var b = Math.Min(ActualWidth, x2);
+            if (b < HeaderW || a > ActualWidth) return;
+            var w = Math.Max(3, b - a);
+            var box = new Rect(a, y, w, h);
+
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(44, 0xE8, 0x4B, 0x4B)), null, box);
+            dc.PushClip(new RectangleGeometry(box, 0, 0));
+            var pen = new Pen(new SolidColorBrush(Color.FromArgb(110, 0xE8, 0x4B, 0x4B)), 1.6);
+            for (double px = a - h; px < a + w + h; px += 8)
+                dc.DrawLine(pen, new Point(px, y + h), new Point(px + h, y));
+            dc.Pop();
+            dc.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(190, 0xE8, 0x4B, 0x4B)), 1.2), box);
+
+            if (w > 30 && h > 16)
+            {
+                var tf = new Typeface("Microsoft YaHei");
+                var ft = new FormattedText("叠 " + count, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf,
+                    Math.Min(11, h - 6), new SolidColorBrush(Color.FromRgb(0xFF, 0xD9, 0xD9)), 1.0);
+                ft.MaxTextWidth = Math.Max(10, w - 8);
+                ft.MaxLineCount = 1;
+                ft.Trimming = TextTrimming.CharacterEllipsis;
+                dc.DrawText(ft, new Point(a + 4, y + (h - ft.Height) / 2));
             }
         }
 
