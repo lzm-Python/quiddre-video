@@ -256,6 +256,7 @@ namespace Quiddre
             var thumb = Path.Combine(ThumbDir, Guid.NewGuid().ToString("N") + ".jpg");
             var item = Ffmpeg.ProbeMedia(path, thumb);
             if (item.Duration <= 0) item.Duration = 5;
+            try { item.SizeBytes = new FileInfo(path).Length; } catch { }
             Materials.Add(item);
             ArchiveStructDirty = true;
             Save();
