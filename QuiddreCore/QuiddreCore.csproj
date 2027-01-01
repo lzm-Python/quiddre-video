@@ -9,7 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <InvariantGlobalization>false</InvariantGlobalization>
-    <Version>2.4.9</Version>
+    <Version>2.5.0</Version>
     <!-- Linux 无 System.Speech，用条件编译切到 espeak-ng -->
     <DefineConstants>$(DefineConstants);QUIDDRE_CORE</DefineConstants>
   </PropertyGroup>
@@ -25,6 +25,8 @@
     <Compile Include="..\QuiddreVideo\AiTools.cs" Link="Shared\AiTools.cs" />
     <Compile Include="..\QuiddreVideo\Presets.cs" Link="Shared\Presets.cs" />
     <Compile Include="..\QuiddreVideo\SelfTest.cs" Link="Shared\SelfTest.cs" />
+
+    <Compile Include="..\QuiddreVideo\MediaRelink.cs" Link="Shared\MediaRelink.cs" />
     <Compile Include="..\QuiddreVideo\Qvd.cs" Link="Shared\Qvd.cs" />
     <Compile Include="..\QuiddreVideo\EditorApi.cs" Link="Shared\EditorApi.cs" />
     <Compile Include="..\QuiddreVideo\PreviewCache.cs" Link="Shared\PreviewCache.cs" />
@@ -44,6 +46,8 @@
     <Compile Include="../AiTools.cs" Link="Shared/AiTools.cs" />
     <Compile Include="../Presets.cs" Link="Shared/Presets.cs" />
     <Compile Include="../SelfTest.cs" Link="Shared/SelfTest.cs" />
+
+    <Compile Include="../MediaRelink.cs" Link="Shared/MediaRelink.cs" />
     <Compile Include="../Qvd.cs" Link="Shared/Qvd.cs" />
     <Compile Include="../EditorApi.cs" Link="Shared/EditorApi.cs" />
     <Compile Include="../PreviewCache.cs" Link="Shared/PreviewCache.cs" />
