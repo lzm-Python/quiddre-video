@@ -4,18 +4,18 @@
 
 ## 下载
 
-最新版 **2.4.8**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.4.9**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.4.8-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.4.8-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.4.8-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.4.8-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.4.8-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.4.8-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.4.8-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.22 MB |
-| `QuiddreVideo-2.4.8-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.24 MB |
+| `QuiddreVideo-2.4.9-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.4.9-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.4.9-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.4.9-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.4.9-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
+| `QuiddreVideo-2.4.9-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
+| `QuiddreVideo-2.4.9-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.24 MB |
+| `QuiddreVideo-2.4.9-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.27 MB |
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -237,6 +237,13 @@ QuiddreVideo.exe --selftest
 
 ## 更新记录
 
+**2.4.9**
+- 加：时间线上直接画重叠区间斜纹带。同一条轨道上的重叠按真实被盖住的时间段画成红色 45° 斜纹带，带宽够时中间标"叠 N"，相邻的几处自动并成一条——以前只在状态栏留一行字，得自己在轨道上找那几秒。桌面版自绘，网页版同一套算法
+- 加：桌面版「排开全部重叠」。别的复合时间线里也带着重叠时才亮，一次把主时间线与所有复合时间线里的重叠全排开；全工程干净时它不出现，排开算一步撤销，可整体退回
+- 加：网页版提示条多一颗「排开全部」，只在复合片段里还有重叠时出现，并写出被盖住的总秒数（如"占了 10.00s"）
+- 加：`GET /api/overlaps` 补 `seconds`（被盖住的总秒数，两位小数）与 `bands`（合并后的区间带：轨道 id、轨道名、起、止、叠几处）
+- 改名：桌面版「排开重叠处」改为「排开此线重叠」，明确它只管当前这条时间线
+- 实测：x64 与 x86 各 27 项全过（单处带、相邻两处并成一条、秒数、全工程干跑不动盘、排完归零、2.4.7 钳制与 2.4.8 排开回归）；Linux 包内实跑同一套接口，带落在 2s–4s、排开后归零
 **2.4.8**
 - 加：一键排开同轨重叠。2.4.7 只做到"顶住 + 报出来"，旧工程里已经叠着的那几段没有修的办法；现在状态栏多了「排开重叠处」按钮，只在当前这条时间线真有重叠时才出现，点一下按先后顺次排开——只挪起点，时长、入点、速度一律不动，按撤销可退回去
 - 加：网页版时间线下方浮出提示条，写清叠了几处、第一处在几秒处，带「排开重叠处」胶囊按钮，点完直接刷新时间线
