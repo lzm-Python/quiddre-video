@@ -12,7 +12,7 @@ const TRANS = { None:'无', Dissolve:'溶解', SlideLeft:'左滑', SlideUp:'上�
 const BLENDS = [['normal','正常'],['screen','滤色'],['multiply','正片叠底'],['overlay','叠加'],['softlight','柔光'],['difference','差值'],['gray','去色叠']];
 
 const S = {
-  proj: null, tl: null, mats: [], root: '', seqLabels: {},
+  proj: null, tl: null, mats: [], missing: {}, root: '', seqLabels: {},
   selId: null, t: 0, pps: 80,
   playing: false, previewReady: false, previewJob: null,
   busy: false, autoTimer: null, frameTimer: null
@@ -48,6 +48,7 @@ function applyState(st) {
   $('#verTag').textContent = 'v' + (st.version || '');
   $('#canvasInfo').textContent = `${st.timeline.width} × ${st.timeline.height} · ${st.timeline.fps}fps`;
   renderMats(); renderTL(); renderProps();
+  refreshMissing();
 }
 
 async function reload() {
@@ -181,6 +182,15 @@ function renderMats() {
   if (!S.mats.length) { box.innerHTML = '<div class="empty-tip">还没有素材</div>'; return; }
   box.innerHTML = S.mats.map(m => {
     const kind = m.kind === 1 ? '图片' : m.kind === 2 ? '音频' : '';
+    const miss = S.missing && S.missing[m.id];
+    if (miss) return `<div class="mat miss" data-id="${m.id}" title="原文件不在了：${esc(m.path || '')}">
+      <div class="mthumb">⚠</div>
+      <div style="min-width:0">
+        <div class="m1">${esc(m.name)}</div>
+        <div class="m2" style="color:#e2725b">原文件不在了</div>
+      </div>
+      <span class="badge">缺失</span>
+    </div>`;
     return `<div class="mat" data-id="${m.id}" title="${esc(m.path)}">
       <img src="/api/thumb?id=${m.id}&v=${encodeURIComponent(m.name)}" onerror="this.style.visibility='hidden'">
       <div style="min-width:0">
@@ -193,8 +203,81 @@ function renderMats() {
   box.querySelectorAll('.mat').forEach(el => {
     el.onmousedown = e => startDragMat(e, el.dataset.id);
     el.ondblclick = () => addMatToTL(el.dataset.id);
+    if (el.classList.contains('miss')) el.onclick = () => openRelink();
   });
 }
+
+/* 2.5.0 素材找回：先问一遍内核哪些素材的原文件不在了，再决定要不要亮按钮 */
+async function refreshMissing() {
+  try {
+    const r = await api('/api/media/missing');
+    S.missing = {};
+    (r.items || []).forEach(it => { S.missing[it.id] = it; });
+  } catch (e) { S.missing = S.missing || {}; }
+  const n = Object.keys(S.missing).length;
+  const btn = $('#btnRelink');
+  if (btn) {
+    btn.style.display = n > 0 ? '' : 'none';
+    btn.textContent = n > 0 ? `找回素材 ${n}` : '找回素材';
+  }
+  renderMats();
+}
+
+/* 找回素材弹窗：先挑一个文件夹，可以先算不落盘，看清楚能接回几个再动手 */
+async function openRelink() {
+  let dir = S.root || '';
+  openModal('找回素材', `
+    <div style="color:var(--dim);font-size:12px;line-height:1.7;margin-bottom:10px">
+      按“文件名 + 原片大小”认人：大小对上的才自动接回去。<br>
+      同一个名字有好几份、大小又都对不上的，一律不认，留给你自己指定——<b style="color:#e2725b">接错片比缺着更麻烦</b>。
+    </div>
+    <div class="crumb"><button class="btn ghost" id="rUp" style="flex:0 0 auto;padding:4px 10px">↑ 上级</button><div class="path" id="rPath">…</div></div>
+    <div class="flist" id="rList" style="max-height:210px"></div>
+    <div id="rMsg" style="font-size:12px;margin-top:10px;color:var(--dim);line-height:1.7">还没开始找。</div>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button class="btn" id="rDry">先看看能找到几个</button>
+      <button class="btn gold" id="rGo">就在这个文件夹里找</button>
+    </div>`, [{ t: '关掉', cls: 'btn ghost' }]);
+
+  async function load(d) {
+    try {
+      const r = await api('/api/browse?dir=' + encodeURIComponent(d || ''));
+      dir = r.dir || '';
+      $('#rPath').textContent = dir || '（没给路径）';
+      const dirs = (r.items || []).filter(it => it.dir === true);
+      $('#rList').innerHTML = dirs.length
+        ? dirs.map((it, i) => `<div class="fitem" data-i="${i}"><span class="ic">▸</span><span class="nm">${esc(it.name)}</span><span class="sz"></span></div>`).join('')
+        : '<div class="empty-tip">里面没有子文件夹了，就在这一层找</div>';
+      $$('#rList .fitem').forEach(el => {
+        el.onclick = () => load(dirs[+el.dataset.i].path);
+      });
+    } catch (e) { $('#rMsg').textContent = '读目录失败：' + e.message; }
+  }
+  $('#rUp').onclick = () => load(dir.replace(/[/\\][^/\\]+[/\\]?$/, '') || '');
+  load(dir);
+
+  async function run(dry) {
+    $('#rMsg').textContent = dry ? '正在试算…' : '正在找回…';
+    try {
+      const r = await api('/api/media/relink', { folders: dir ? [dir] : [], dry });
+      const lines = [];
+      lines.push(dry ? `试算：扫到 ${r.scanned} 个媒体文件，能接回 <b>${r.fixedCount}</b> 个（还没落盘）`
+                     : `已接回 <b>${r.fixedCount}</b> 个，还缺 ${r.missingAfter} 个`);
+      (r.fixes || []).slice(0, 6).forEach(f => {
+        lines.push(`· ${esc(f.name)}${f.sizeMatched ? '' : ' <span style="color:#e0a33a">（只对上了名字，大小不一样）</span>'}`);
+      });
+      if ((r.fixes || []).length > 6) lines.push(`· 还有 ${r.fixes.length - 6} 个…`);
+      if ((r.ambiguous || []).length) lines.push(`<span style="color:#e2725b">${r.ambiguous.length} 个同名多份、大小对不上，没敢认</span>`);
+      if ((r.notFound || []).length) lines.push(`${r.notFound.length} 个连名字都没撞上`);
+      $('#rMsg').innerHTML = lines.join('<br>');
+      if (!dry) { await reload(); toast(`接回 ${r.fixedCount} 个素材`); }
+    } catch (e) { $('#rMsg').textContent = '失败：' + e.message; }
+  }
+  $('#rDry').onclick = () => run(true);
+  $('#rGo').onclick = () => run(false);
+}
+$('#btnRelink').onclick = () => openRelink();
+
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 
 /* 把素材加到时间线：视频/图片进主轨末尾，音频进音频轨，自动追加不重叠 */
