@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -139,6 +139,26 @@ namespace Quiddre
             Timeline.Playhead = 0;
             MediaList.ItemsSource = ctx.Materials;
             RefreshMediaCount();
+
+            // 2.5.0：素材丢了先在工程附近自动找一遍。只认"文件名 + 大小都对上"的，
+            // 光靠同名凑上的留给人工确认——自动把素材接到错的片上，比缺着更麻烦。
+            int autoFixed = 0;
+            try
+            {
+                if (ctx.Materials.Any(m => m.Missing))
+                {
+                    var plan = MediaRelink.ScanNearby(ctx);
+                    var sure = new RelinkPlan();
+                    foreach (var h in plan.Hits.Where(h => h.SizeMatched)) sure.Hits.Add(h);
+                    if (sure.Hits.Count > 0)
+                    {
+                        autoFixed = MediaRelink.Apply(ctx, sure, true);
+                        MediaList.Items.Refresh();
+                        RefreshMediaCount();
+                    }
+                }
+            }
+            catch { }
             ResetTabs();
             Title = "Quiddre Video — " + ctx.Project.Name;
 
@@ -168,9 +188,10 @@ namespace Quiddre
             PreviewHint.Visibility = ctx.Timeline.Length > 0.1 && lost == 0 ? Visibility.Collapsed : Visibility.Visible;
             if (lost > 0)
                 PreviewHint.Text = $"{lost} 个素材文件已经不在了，预览和导出都会是黑的。\n右键素材库 →「按文件夹批量重新定位」把它们找回来。";
+            var autoNote = autoFixed > 0 ? $"（已在工程附近自动找回 {autoFixed} 个）" : "";
             Status(lost > 0
-                ? $"项目已载入：{ctx.Root}　⚠ {lost} 个素材文件已丢失"
-                : "项目已载入：" + ctx.Root);
+                ? $"项目已载入：{ctx.Root}　⚠ {lost} 个素材文件已丢失{autoNote}"
+                : "项目已载入：" + ctx.Root + autoNote);
             BtnPlay.Content = "播放";
             RefreshCrumb();
             ReportOverlaps();
@@ -544,31 +565,28 @@ namespace Quiddre
         void OnRelinkFolder(object sender, RoutedEventArgs e)
         {
             if (_ctx == null) return;
-            var dlg = new OpenFolderDialog { Title = "选择素材所在的文件夹（按文件名匹配）" };
+            var dlg = new OpenFolderDialog { Title = "选择素材所在的文件夹（按文件名 + 大小匹配）" };
             if (dlg.ShowDialog() != true) return;
 
-            List<string> files;
-            try
-            {
-                files = Directory.GetFiles(dlg.FolderName, "*.*", SearchOption.AllDirectories)
-                    .Where(f => MediaExts.Contains(Path.GetExtension(f).ToLowerInvariant())).ToList();
-            }
+            // 2.5.0：改走共用核心。同名文件有好几份、大小又都对不上的，报歧义不瞎认。
+            RelinkPlan plan;
+            try { plan = MediaRelink.Scan(_ctx, new[] { dlg.FolderName }); }
             catch (Exception ex) { MessageBox.Show(this, "读取文件夹失败：" + ex.Message); return; }
 
-            int ok = 0;
-            var misses = new List<string>();
-            foreach (var m in _ctx.Materials.Where(x => x.Missing).ToList())
-            {
-                var name = Path.GetFileName(m.Path ?? "");
-                var hit = files.FirstOrDefault(f => string.Equals(Path.GetFileName(f), name, StringComparison.OrdinalIgnoreCase));
-                if (hit == null) { misses.Add(name); continue; }
-                RelinkItem(m, hit);
-                ok++;
-            }
+            int ok = MediaRelink.Apply(_ctx, plan, true);
             MediaList.Items.Refresh();
             RefreshMediaCount();
             _ctx.Save();
-            Status($"批量重新定位：成功 {ok} 个" + (misses.Count > 0 ? $"，还有 {misses.Count} 个没找到同名文件" : ""));
+            var msg = $"批量重新定位：成功 {ok} 个";
+            if (plan.Ambiguous.Count > 0) msg += $"，{plan.Ambiguous.Count} 个同名文件有好几份、大小也对不上，没敢自动认";
+            if (plan.NotFound.Count > 0) msg += $"，{plan.NotFound.Count} 个连同名文件都没有";
+            Status(msg);
+            if (plan.Ambiguous.Count > 0)
+            {
+                var names = string.Join("、", plan.Ambiguous.Take(6).Select(a => a.Name));
+                MessageBox.Show(this, $"这些素材在文件夹里有多份同名文件，大小又和工程里记的对不上，所以没自动接：\n\n{names}\n\n" +
+                    "可以在素材库右键用「重新定位这一个…」逐个指定。", "同名多份，没敢认");
+            }
         }
 
         void OnRemoveMedia(object sender, RoutedEventArgs e)
