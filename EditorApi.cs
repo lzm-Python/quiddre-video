@@ -218,6 +218,9 @@ namespace Quiddre
                     case "POST /media/relink": MediaRelinkApi(client, body); return true;
                     // 2.5.1：素材收纳（收进工程 media/，整个目录拷走就能换机器打开）
                     case "POST /media/collect": MediaCollectApi(client, body); return true;
+                    // 2.5.2：工程自检与瘦身（没用到 / 重复 / media 里没人认的，先列清单再删）
+                    case "GET /media/audit": MediaAuditApi(client); return true;
+                    case "POST /media/audit/clean": MediaAuditCleanApi(client, body); return true;
                     case "POST /text/set": TextSet(client, body); return true;
                     case "POST /text/ripple": TextRipple(client, body); return true;
                     case "GET /hw": HwEncoders(client); return true;
@@ -821,6 +824,60 @@ namespace Quiddre
                         action = i.Action
                     }).ToList(),
                     stillMissing = plan.Missing.Select(m => new { id = m.Id, name = m.Name, path = m.Path }).ToList()
+                });
+            }
+        }
+
+        /// <summary>
+        /// 2.5.2 工程自检：把「时间线没用到的素材」「和另一份一模一样的素材」「media/ 里没人认的文件」
+        /// 列出来，只算不改。清完能省多少只按真的会从盘上删掉的算。
+        /// </summary>
+        static void MediaAuditApi(TcpClient client)
+        {
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var plan = Quiddre.MediaAudit.Scan(ctx);
+                ApiServer.Write(client, 200, new
+                {
+                    ok = true,
+                    mediaDir = ctx.MediaDir,
+                    count = plan.Count,
+                    unused = plan.Unused,
+                    dup = plan.Dup,
+                    orphan = plan.Orphan,
+                    unusedBytes = plan.UnusedBytes,
+                    dupBytes = plan.DupBytes,
+                    orphanBytes = plan.OrphanBytes,
+                    freedBytes = plan.FreedBytes,
+                    items = plan.Items.Select(i => new
+                    {
+                        id = i.Id, name = i.Name, path = i.Path, kind = i.Kind, bytes = i.Bytes, note = i.Note
+                    }).ToList()
+                });
+            }
+        }
+
+        /// <summary>
+        /// 2.5.2 瘦身：按选择清理（unused / dup 摘素材表并删 media 里对应文件，orphan 只删 media 里没人认的文件）。
+        /// 外部路径不碰；执行前再核一遍有没有刚被放上时间线的。
+        /// </summary>
+        static void MediaAuditCleanApi(TcpClient client, string body)
+        {
+            var req = Parse<AuditCleanReq>(body);
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var plan = Quiddre.MediaAudit.Scan(ctx);
+                var r = Quiddre.MediaAudit.Run(ctx, plan, req?.Unused != false, req?.Dup != false, req?.Orphan != false);
+                Save();
+                ApiServer.Write(client, 200, new
+                {
+                    ok = true,
+                    removed = r.Removed,
+                    filesDeleted = r.FilesDeleted,
+                    freedBytes = r.FreedBytes,
+                    left = Quiddre.MediaAudit.Scan(ctx).Count
                 });
             }
         }
@@ -2428,6 +2485,8 @@ namespace Quiddre
             public bool Nearby { get; set; }
         }
         public class CollectReq { public bool Dry { get; set; } public bool Move { get; set; } }
+        /// <summary>2.5.2 瘦身请求：三个开关默认都开，传 false 就不清那一类。</summary>
+        public class AuditCleanReq { public bool Unused { get; set; } = true; public bool Dup { get; set; } = true; public bool Orphan { get; set; } = true; }
         public class PreviewReq { public int Width { get; set; } }
         public class RenderReq
         {
