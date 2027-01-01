@@ -422,9 +422,12 @@ namespace Quiddre
 
             if (isMedia)
             {
-                MediaList.ItemsSource = _tab == "audio"
+                var src = _tab == "audio"
                     ? _ctx?.Materials.Where(m => m.Kind == ClipKind.Audio || m.HasAudio).ToList()
                     : _ctx?.Materials;
+                // 素材表本身不实现变更通知（有的地方是 List），删完素材必须摘一次再挂回去才会刷新
+                MediaList.ItemsSource = null;
+                MediaList.ItemsSource = src;
                 RefreshMediaCount();
                 return;
             }
@@ -782,12 +785,59 @@ namespace Quiddre
         }
 
         /// <summary>体积说人话：不到 1 MB 就别写成 0.0 MB。</summary>
-        static string SizeText(long bytes)
-        {
+        static string SizeText(long bytes)        {
             if (bytes < 1024) return $"{bytes} B";
             if (bytes < 1024L * 1024) return $"{bytes / 1024.0:F0} KB";
             if (bytes < 1024L * 1024 * 1024) return $"{bytes / 1024.0 / 1024.0:F1} MB";
             return $"{bytes / 1024.0 / 1024.0 / 1024.0:F2} GB";
+        }
+
+        /// <summary>自检里用：文件在外部路径上的只清列表、不省盘，别写成 0 B。</summary>
+        static string BytesNote(long bytes) => bytes > 0 ? SizeText(bytes) : "文件在外部，只清列表不省盘";
+
+        /// <summary>2.5.2 自检瘦身：列出没用到 / 重复 / media 里没人认的，确认后再删。</summary>
+        void OnAuditMedia(object sender, RoutedEventArgs e)
+        {
+            if (_ctx == null) return;
+            AuditPlan plan;
+            try { plan = MediaAudit.Scan(_ctx); }
+            catch (Exception ex) { MessageBox.Show(this, "自检失败：" + ex.Message, "自检瘦身"); return; }
+
+            if (plan.Clean)
+            {
+                MessageBox.Show(this, "工程很干净：没有多余的素材，media 里也没有没人认的文件。", "自检瘦身");
+                return;
+            }
+
+            var parts = new List<string>();
+            if (plan.Unused > 0) parts.Add($"没被时间线用到 {plan.Unused} 个（{BytesNote(plan.UnusedBytes)}）");
+            if (plan.Dup > 0) parts.Add($"和另一份一模一样 {plan.Dup} 个（{BytesNote(plan.DupBytes)}）");
+            if (plan.Orphan > 0) parts.Add($"media 里没人认 {plan.Orphan} 个（{SizeText(plan.OrphanBytes)}）");
+            var names = string.Join("、", plan.Items.Take(6).Select(i => i.Name));
+            var ask = "自检结果：\n" + string.Join("\n", parts.Select(p => "· " + p)) + "\n\n" +
+                      $"合计能省 {SizeText(plan.FreedBytes)}。举例：{names}" + (plan.Count > 6 ? "…" : "") + "\n\n" +
+                      "是：全部清理（默认保留在用的一份，只删多余的）\n" +
+                      "否：只清 media/ 里没人认的散文件（素材表一条不动）\n" +
+                      "取消：什么都不做";
+            var r = MessageBox.Show(this, ask, "自检瘦身", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (r == MessageBoxResult.Cancel) return;
+
+            AuditResult res;
+            Mouse.OverrideCursor = Cursors.Wait;
+            try
+            {
+                res = r == MessageBoxResult.Yes
+                    ? MediaAudit.Run(_ctx, plan, true, true, true)
+                    : MediaAudit.Run(_ctx, plan, false, false, true);
+            }
+            catch (Exception ex) { Mouse.OverrideCursor = null; MessageBox.Show(this, "瘦身失败：" + ex.Message, "自检瘦身"); return; }
+            Mouse.OverrideCursor = null;
+
+            ShowTab();
+            RefreshMediaCount();
+            _ctx.Save();
+            Status($"自检瘦身：摘掉 {res.Removed} 条素材、删了 {res.FilesDeleted} 个文件，省出 {SizeText(res.FreedBytes)}");
+            BuildProps(_selected);
         }
 
         /// <summary>把当前工程（不管它来自文件夹还是 .qvd）另存成一个内嵌素材的单文件。</summary>
