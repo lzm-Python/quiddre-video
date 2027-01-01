@@ -132,15 +132,27 @@ namespace Quiddre
                     if (bySize.Count == 1) { pick = bySize[0]; sizeOk = true; }
                     else if (bySize.Count > 1)
                     {
-                        plan.Ambiguous.Add(new AmbiguousHit { Name = name, OldPath = m.Path, Candidates = bySize });
-                        continue;
+                        // 2.5.1：一张片子在硬盘上被拷了好几份、大小都一样时，工程自己 media/ 里那份最可靠
+                        // （那是「收纳素材」收进来的，本来就是这片），先认它。
+                        var own = bySize.Where(c => InsideOwnMedia(ctx, c)).ToList();
+                        if (own.Count == 1) { pick = own[0]; sizeOk = true; }
+                        else
+                        {
+                            plan.Ambiguous.Add(new AmbiguousHit { Name = name, OldPath = m.Path, Candidates = bySize });
+                            continue;
+                        }
                     }
                 }
                 if (pick == null && free.Count == 1) { pick = free[0]; }
                 if (pick == null && free.Count > 1)
                 {
-                    plan.Ambiguous.Add(new AmbiguousHit { Name = name, OldPath = m.Path, Candidates = free });
-                    continue;
+                    var own2 = free.Where(c => InsideOwnMedia(ctx, c)).ToList();
+                    if (own2.Count == 1) pick = own2[0];
+                    else
+                    {
+                        plan.Ambiguous.Add(new AmbiguousHit { Name = name, OldPath = m.Path, Candidates = free });
+                        continue;
+                    }
                 }
                 if (pick == null)
                 {
@@ -233,6 +245,15 @@ namespace Quiddre
         static bool SameSize(string path, long size)
         {
             try { return new FileInfo(path).Length == size; } catch { return false; }
+        }
+
+        /// <summary>这份候选是不是就落在工程自己的 media/ 里（收纳进来的素材）。</summary>
+        static bool InsideOwnMedia(ProjectContext ctx, string path)
+        {
+            var root = SafeFullPath(ctx?.MediaDir);
+            if (root == null || string.IsNullOrWhiteSpace(path)) return false;
+            var full = SafeFullPath(path);
+            return full != null && full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
 
         static string SafeFullPath(string p)
