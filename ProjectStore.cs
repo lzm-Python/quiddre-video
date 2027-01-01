@@ -29,6 +29,8 @@ namespace Quiddre
         public string TimelineFile => Path.Combine(Root, "timelines", "timeline-01.json");
         public string MaterialsFile => Path.Combine(Root, "materials", "materials.json");
         public string CacheDir => Path.Combine(Root, "cache");
+        /// <summary>工程自带素材的目录。收进这里的素材跟着工程走，整个目录拷走就能换机器打开。</summary>
+        public string MediaDir => Path.Combine(Root, "media");
         public string PreviewDir => Path.Combine(CacheDir, "preview");
         public string ThumbDir => Path.Combine(CacheDir, "thumb");
         public string TmpDir => Path.Combine(CacheDir, "tmp");
