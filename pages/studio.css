@@ -468,7 +468,24 @@ select{appearance:none;cursor:pointer;background-image:none}
 .ovbar button:hover{background:rgba(255,255,255,.14)}
 .ovbar #ovFix{border-color:var(--gold);color:var(--gold)}
 .ovbar #ovFix:disabled{opacity:.6;cursor:default}
+.ovbar #ovFixAll{border-color:rgba(232,75,75,.7);color:#ff9b9b}
+.ovbar #ovFixAll:disabled{opacity:.6;cursor:default}
 .ovbar #ovX{padding:2px 9px;border-radius:999px;opacity:.65}
+
+/* 轨道上的重叠斜纹带：红底压一层 45° 斜纹，压在缩略图上也能看清边界。
+   只画不改位置，点不动，纯提示。 */
+.ovband{
+  position:absolute;top:3px;bottom:3px;z-index:3;pointer-events:none;
+  display:flex;align-items:center;justify-content:center;
+  border:1px solid rgba(232,75,75,.75);border-radius:4px;
+  background:repeating-linear-gradient(45deg,
+    rgba(232,75,75,.26) 0 6px,
+    rgba(232,75,75,.10) 6px 12px);
+}
+.ovband span{
+  font-size:10px;color:#ffd9d9;background:rgba(20,10,12,.55);
+  padding:0 5px;border-radius:999px;white-space:nowrap;
+}
 
 /* 窄窗口适配 */
 @media (max-width:1180px){
