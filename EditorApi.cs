@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -213,6 +213,9 @@ namespace Quiddre
                     case "GET /seq/labels": SeqLabels(client); return true;
                     // 2.4.8：一键排开同轨重叠，只有人点了才会动
                     case "POST /timeline/tidy": TimelineTidy(client, body); return true;
+                    // 2.5.0：素材找回（只读列表 + 按文件夹扫描重连，dry 只报不改）
+                    case "GET /media/missing": MediaMissing(client); return true;
+                    case "POST /media/relink": MediaRelinkApi(client, body); return true;
                     case "POST /text/set": TextSet(client, body); return true;
                     case "POST /text/ripple": TextRipple(client, body); return true;
                     case "GET /hw": HwEncoders(client); return true;
@@ -705,6 +708,75 @@ namespace Quiddre
                     .Select(b => new { trackId = b.trackId, track = b.trackName, from = b.from, to = b.to, count = b.count })
                     .ToList();
                 ApiServer.Write(client, 200, new { ok = true, count = items.Count, seconds = Math.Round(secTotal, 2), bands, items });
+            }
+        }
+
+        /// <summary>
+        /// 2.5.0 素材找回：列出工程里现在找不到原片的素材。只读，给网页版标红与「找回素材」按钮用。
+        /// </summary>
+        static void MediaMissing(TcpClient client)
+        {
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var items = (ctx.Materials ?? new List<MediaItem>())
+                    .Where(m => m.Missing)
+                    .Select(m => new
+                    {
+                        id = m.Id,
+                        name = m.Name,
+                        path = m.Path,
+                        size = m.SizeBytes,
+                        inTimeline = ctx.Timeline?.Tracks?.SelectMany(t => t.Clips ?? new List<Clip>()).Count(c => c.MaterialId == m.Id) ?? 0
+                    })
+                    .ToList();
+                ApiServer.Write(client, 200, new { ok = true, count = items.Count, items });
+            }
+        }
+
+        /// <summary>
+        /// 2.5.0 按文件夹找回素材：扫给定目录（递归），按"文件名 + 大小"给每个缺失素材认一份回来。
+        /// 大小对不上、或同一个名字有好几份同样大小的，一律算歧义报出来，不瞎认。
+        /// dry=true 只回计划不落盘；nearby=true 不传 folders 时用工程附近的默认范围。
+        /// </summary>
+        static void MediaRelinkApi(TcpClient client, string body)
+        {
+            var req = Parse<RelinkReq>(body);
+            var ctx = Ctx();
+            lock (Gate)
+            {
+                var before = (ctx.Materials ?? new List<MediaItem>()).Count(m => m.Missing);
+                RelinkPlan plan;
+                if (req?.Nearby == true && (req.Folders == null || req.Folders.Count == 0)) plan = Quiddre.MediaRelink.ScanNearby(ctx);
+                else plan = Quiddre.MediaRelink.Scan(ctx, req?.Folders ?? new List<string>());
+
+                int fixedCount = 0;
+                if (req?.Dry != true && plan.Hits.Count > 0)
+                {
+                    fixedCount = Quiddre.MediaRelink.Apply(ctx, plan, true);
+                    Save();
+                }
+                var after = (ctx.Materials ?? new List<MediaItem>()).Count(m => m.Missing);
+                ApiServer.Write(client, 200, new
+                {
+                    ok = true,
+                    dry = req?.Dry == true,
+                    scanned = plan.Scanned,
+                    missingBefore = before,
+                    missingAfter = after,
+                    fixedCount = req?.Dry == true ? plan.Hits.Count : fixedCount,
+                    fixes = plan.Hits.Select(h => new
+                    {
+                        id = h.Id,
+                        name = h.Name,
+                        from = h.OldPath,
+                        to = h.NewPath,
+                        size = h.NewSize,
+                        sizeMatched = h.SizeMatched
+                    }).ToList(),
+                    ambiguous = plan.Ambiguous.Select(a => new { name = a.Name, from = a.OldPath, candidates = a.Candidates }).ToList(),
+                    notFound = plan.NotFound.Select(n => new { id = n.Id, name = n.Name, path = n.Path }).ToList()
+                });
             }
         }
 
@@ -2303,6 +2375,13 @@ namespace Quiddre
         public class SplitReq { public string Id { get; set; } public double At { get; set; } }
         public class TrackReq { public string Id { get; set; } public string Type { get; set; } public string Name { get; set; } public bool? Muted { get; set; } public bool? Hidden { get; set; } }
         public class TidyReq { public string TimelineId { get; set; } public bool Dry { get; set; } public bool All { get; set; } }
+        /// <summary>2.5.0 素材找回：folders 传几个文件夹就扫几个；dry 只报不改；nearby=true 用工程附近的默认范围。</summary>
+        public class RelinkReq
+        {
+            public List<string> Folders { get; set; }
+            public bool Dry { get; set; }
+            public bool Nearby { get; set; }
+        }
         public class PreviewReq { public int Width { get; set; } }
         public class RenderReq
         {
