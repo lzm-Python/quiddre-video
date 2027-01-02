@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-quiddre-video">
+    <comment>Quiddre Video project</comment>
+    <comment xml:lang="zh_CN">Quiddre Video 工程包</comment>
+    <comment xml:lang="zh_TW">Quiddre Video 專案包</comment>
+    <!-- .qvd 本质是 zip，光靠扩展名抢不过在 magic 上更硬核的 application/zip。
+         包里第一条目固定是未压缩的 mimetype（ODF / EPUB 的老办法），这里按偏移对上。 -->
+    <magic priority="80">
+      <match value="PK\x03\x04" type="string" offset="0"/>
+      <match value="mimetype" type="string" offset="30"/>
+      <match value="application/x-quiddre-video" type="string" offset="38"/>
+    </magic>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.qvd"/>
+    <glob pattern="*.qvid"/>
+    <icon name="quiddre-video"/>
+  </mime-type>
+</mime-info>

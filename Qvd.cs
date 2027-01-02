@@ -126,6 +126,7 @@ namespace Quiddre
                 foreach (var e in zip.Entries)
                 {
                     if (string.IsNullOrEmpty(e.Name)) continue;                 // 目录
+                    if (e.FullName == "mimetype") continue;                     // 类型标记，不进工程目录
                     if (e.FullName.StartsWith("media/", StringComparison.OrdinalIgnoreCase) && e.Length > 0)
                     {
                         var target = Path.Combine(root, e.FullName.Replace('/', Path.DirectorySeparatorChar));
@@ -205,6 +206,13 @@ namespace Quiddre
             using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
             using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
             {
+                // 第一条目固定写 mimetype（不压缩），这是 ODF/EPUB 那套老办法：
+                // 文件类型检测靠 magic 读包内前几十字节就能定成 application/x-quiddre-video，
+                // 不然 .qvd 会被当成普通 zip，双击交给归档管理器
+                var mt = zip.CreateEntry("mimetype", CompressionLevel.NoCompression);
+                var mtBytes = Encoding.UTF8.GetBytes("application/x-quiddre-video");
+                using (var ms0 = mt.Open()) ms0.Write(mtBytes, 0, mtBytes.Length);
+
                 if (opt.EmbedMedia)
                 {
                     foreach (var m in materials)

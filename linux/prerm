@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# 卸载前先把还在跑的服务停掉，避免删到一半进程还占着端口
+if [ -x /usr/bin/quiddre-video ]; then
+  /usr/bin/quiddre-video --stop >/dev/null 2>&1 || true
+fi
+exit 0

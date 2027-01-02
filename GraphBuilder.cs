@@ -648,8 +648,10 @@ namespace Quiddre
                 args.AddRange(new[] { "-c:v", "libx264", "-preset", preset });
                 if (opt != null && opt.BitrateKbps > 0)
                 {
-                    args.AddRange(new[] { "-b:v", opt.BitrateKbps + "k" });
-                    args.AddRange(new[] { "-maxrate", (int)(opt.BitrateKbps * 1.5) + "k", "-bufsize", (int)(opt.BitrateKbps * 2) + "k" });
+                    // 1.5 倍的 maxrate 必须还在 ffmpeg 的整数范围里，码率填离谱了宁可封顶也不能崩
+                    int kb = Math.Clamp(opt.BitrateKbps, 1, 1_400_000);
+                    args.AddRange(new[] { "-b:v", kb + "k" });
+                    args.AddRange(new[] { "-maxrate", (int)(kb * 1.5) + "k", "-bufsize", (int)(kb * 2) + "k" });
                 }
                 else
                 {

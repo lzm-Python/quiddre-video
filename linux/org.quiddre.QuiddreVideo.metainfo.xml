@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.quiddre.QuiddreVideo</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Quiddre Video</name>
+  <name xml:lang="zh_CN">Quiddre Video 剪辑</name>
+  <summary>Local video editing with a multi-track timeline</summary>
+  <summary xml:lang="zh_CN">本地视频剪辑：多轨时间线、关键帧、蒙版与复合片段</summary>
+
+  <description>
+    <p xml:lang="zh_CN">Quiddre Video 是一个纯本地跑的视频剪辑软件，工程放在自己的文件夹里，素材、缩略图、时间线都是明文，随时能自己翻。</p>
+    <p xml:lang="zh_CN">功能：多轨时间线（拖动、裁剪、吸附、滚轮平移）、关键帧与贝塞尔缓动、调色与滤镜预设、转场、蒙版与抠像、文字与字幕、音频降噪与变速、复合片段嵌套（最多三层）。语音转字幕用本地 Whisper 模型，不联网也不上传素材。</p>
+    <p xml:lang="zh_CN">整条时间线翻译成一条 FFmpeg filter graph 来渲染，预览和导出共用同一张图，所以预览看到的就是导出的结果。素材搬家后能按「文件名 + 原片大小」认回来，也可以一键收进工程自带的 media/ 目录，整个工程目录拷到别的机器照样能打开。</p>
+    <p>Quiddre Video is a fully local video editor. Each project is a self-contained folder: timeline, materials and thumbnails are plain files you can read yourself.</p>
+    <p>Features: multi-track timeline with snapping and drag trimming, keyframes with bezier easing, colour grading and filter presets, transitions, masks and chroma key, titles, audio denoise and speed, and nested compound clips up to three levels. Speech-to-subtitle runs on a local Whisper model, so nothing is uploaded.</p>
+    <p>The whole timeline is translated into a single FFmpeg filter graph, so preview and export share the same graph. Missing materials can be relinked by file name plus original size, or collected into the project's own media folder so the folder stays portable.</p>
+  </description>
+
+  <launchable type="desktop-id">quiddre-video.desktop</launchable>
+  <provides>
+    <binary>quiddre-video</binary>
+  </provides>
+
+  <categories>
+    <category>AudioVideo</category>
+    <category>AudioVideoEditing</category>
+  </categories>
+  <keywords>
+    <keyword>video</keyword>
+    <keyword>editor</keyword>
+    <keyword>timeline</keyword>
+    <keyword>subtitle</keyword>
+    <keyword>keyframe</keyword>
+    <keyword xml:lang="zh_CN">视频剪辑</keyword>
+    <keyword xml:lang="zh_CN">时间线</keyword>
+    <keyword xml:lang="zh_CN">字幕</keyword>
+    <keyword xml:lang="zh_CN">抠像</keyword>
+  </keywords>
+
+  <url type="homepage">https://github.com/lzm-Python/quiddre-video</url>
+  <url type="bugtracker">https://github.com/lzm-Python/quiddre-video/issues</url>
+  <url type="vcs-browser">https://github.com/lzm-Python/quiddre-video</url>
+  <url type="help">https://github.com/lzm-Python/quiddre-video#readme</url>
+
+  <developer id="io.github.lzm_python">
+    <name>Quiddre</name>
+  </developer>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>多轨时间线、预览画布与素材库</caption>
+      <caption xml:lang="en_GB">Multi-track timeline, preview and media library</caption>
+      <image type="source">https://raw.githubusercontent.com/lzm-Python/quiddre-video/main/docs/screenshots/studio-editor.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>效果链、混合模式与转场</caption>
+      <caption xml:lang="en_GB">Effect stack, blend mode and transitions</caption>
+      <image type="source">https://raw.githubusercontent.com/lzm-Python/quiddre-video/main/docs/screenshots/studio-effects.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>导出成片：码率、硬编、多画幅批量出片</caption>
+      <caption xml:lang="en_GB">Export: bitrate, hardware encoding, multi-ratio batch output</caption>
+      <image type="source">https://raw.githubusercontent.com/lzm-Python/quiddre-video/main/docs/screenshots/studio-export.png</image>
+    </screenshot>
+  </screenshots>
+
+  <content_rating type="oars-1.1">
+    <content_attribute id="violence-cartoon">none</content_attribute>
+    <content_attribute id="violence-fantasy">none</content_attribute>
+    <content_attribute id="violence-realistic">none</content_attribute>
+    <content_attribute id="violence-bloodshed">none</content_attribute>
+    <content_attribute id="drugs-alcohol">none</content_attribute>
+    <content_attribute id="sex-nudity">none</content_attribute>
+    <content_attribute id="sex-themes">none</content_attribute>
+    <content_attribute id="language-profanity">none</content_attribute>
+    <content_attribute id="language-humor">none</content_attribute>
+    <content_attribute id="social-chat">none</content_attribute>
+    <content_attribute id="social-info">none</content_attribute>
+    <content_attribute id="social-audio">none</content_attribute>
+    <content_attribute id="social-contacts">none</content_attribute>
+    <content_attribute id="money-purchasing">none</content_attribute>
+    <content_attribute id="money-gambling">none</content_attribute>
+  </content_rating>
+
+  <releases>
+    <release version="2.5.3" date="2027-01-02">
+      <description>
+        <p>Linux 稳定版：起完服务自动开浏览器、SIGTERM 干净退出、桌面图标与 .qvd 文件关联、AppStream 元数据齐全，可直接进应用商店。</p>
+        <p>完整包改为自带 .NET 运行时，不再依赖系统装 dotnet-runtime，装上就能跑。</p>
+      </description>
+    </release>
+    <release version="2.5.2" date="2027-01-01">
+      <description>
+        <p>工程自检瘦身：一次清掉没被时间线用到的素材、重复份和 media/ 里没人认的散文件。</p>
+      </description>
+    </release>
+    <release version="2.5.1" date="2026-12-31">
+      <description>
+        <p>素材收纳：把素材收进工程自带的 media/，整个工程目录拷走就能打开。</p>
+      </description>
+    </release>
+  </releases>
+
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>
+      <action name="quit"/>
+    </control>
+  </supports>
+</component>

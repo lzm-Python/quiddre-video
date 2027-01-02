@@ -1319,7 +1319,7 @@ $('#btnExport').onclick = () => {
     <div class="row"><label>画布</label><input type="text" value="${S.tl.width}×${S.tl.height} · ${tlLen().toFixed(2)}s" readonly style="flex:1"></div>
     <div class="row"><label>格式</label><select id="eFmt"><option value="mp4">MP4（H.264）</option><option value="gif">GIF 动图</option></select></div>
     <div class="row"><label>帧率</label><input type="number" id="eFps" value="${fps0}" min="12" max="120"></div>
-    <div class="row"><label>码率</label><input type="text" id="eBr" placeholder="留空=自动，单位 kbps，如 8000"></div>
+    <div class="row"><label>码率</label><input type="text" id="eBr" placeholder="留空=自动；kbps，如 8000（写 8000000 也认）"></div>
     <div class="row"><label>编码速度</label><select id="ePreset">
       <option value="">默认</option><option value="ultrafast">最快，体积大</option>
       <option value="fast">快</option><option value="medium">均衡</option><option value="slow">慢，体积小</option>
@@ -1336,7 +1336,7 @@ $('#btnExport').onclick = () => {
       <div class="chip" data-r="4:5">4:5 竖</div>
     </div>
     <div class="sect">输出路径（留空＝工程 export 目录）</div>
-    <div class="row"><input type="text" id="eOut" placeholder="例：D:\\视频\\成片.mp4（多画幅留空即可）"></div>
+    <div class="row"><input type="text" id="eOut" placeholder="例：${/Linux|Mac/i.test(navigator.platform || '') ? '/home/你/Videos/成片.mp4' : 'D:\\视频\\成片.mp4'}（多画幅留空即可）"></div>
     <div class="bar" id="eBar" style="display:none"><i></i></div>
     <div id="eMsg" style="color:var(--dim);font-size:12px;min-height:18px;word-break:break-all"></div>
   `, [
@@ -1364,7 +1364,8 @@ $('#btnExport').onclick = () => {
     const bar = $('#eBar'), msg = $('#eMsg');
     bar.style.display = 'block';
     const fps = +$('#eFps').value || 0;
-    const br = Math.round(+$('#eBr').value || 0);
+    let br = Math.round(+$('#eBr').value || 0);
+    if (br > 100000) br = Math.round(br / 1000);   // 顺手吃下 bps 写法：4000000 → 4000 kbps
     const preset = $('#ePreset').value;
     const gif = $('#eFmt').value === 'gif';
     const loudnorm = $('#eLoud').classList.contains('on');

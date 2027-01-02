@@ -38,8 +38,26 @@ namespace Quiddre
                 W("ffmpeg: " + Ffmpeg.Exe + " 存在=" + File.Exists(Ffmpeg.Exe));
                 ok &= File.Exists(Ffmpeg.Exe);
 
+                // 打包后的 Linux/绿色版不一定带 assets/demo.mp4（带着就是几兆白占体积），
+                // 缺了就用 ffmpeg 现拉一段彩条+正弦音，自检不再依赖发布目录里有没有素材
                 var demo = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "demo.mp4");
-                W("demo素材存在=" + File.Exists(demo));
+                var demoBundled = File.Exists(demo);
+                if (!demoBundled)
+                {
+                    Directory.CreateDirectory(root);
+                    demo = Path.Combine(root, "demo.mp4");
+                    W("自带 demo 素材=无，用 ffmpeg 现生成");
+                    var gen = Ffmpeg.RunCapture(Ffmpeg.Exe, new[]
+                    {
+                        "-hide_banner", "-y",
+                        "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30",
+                        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                        "-t", "5", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-shortest", demo
+                    }, 120000);
+                    W("现生成 demo: " + (File.Exists(demo) ? new FileInfo(demo).Length / 1024 + "KB" : "失败 " + gen));
+                }
+                else W("自带 demo 素材=有");
 
                 var ctx = ProjectContext.Create(root, "自检项目", 1280, 720, 30);
                 W("项目目录: " + root);
@@ -115,11 +133,21 @@ namespace Quiddre
                     W($"静音检测: 段数={sil.Count}");
                     var scenes = Ffmpeg.DetectScenes(demo);
                     W($"镜头检测: 切点={scenes.Count} ({string.Join(",", scenes.Take(6).Select(x => x.ToString("0.00")))})");
+                }
+                catch (Exception ex) { W("检测步骤异常: " + ex.Message); ok = false; }
+
+                // 中文配音要系统里的 espeak-ng：没装算"这台机器没有这项可选能力"，不算自检失败
+                try
+                {
                     var wav = Path.Combine(ctx.TmpDir, "tts.wav");
                     AiTools.Synthesize("你好，这是 Quiddre Video 的语音合成测试。", wav, AiTools.DefaultVoice(), 0);
                     W($"语音合成: {(File.Exists(wav) ? (new FileInfo(wav).Length / 1024) + "KB" : "失败")}");
                 }
-                catch (Exception ex) { W("AI 步骤异常: " + ex.Message); }
+                catch (Exception ex) when (ex.Message.Contains("espeak"))
+                {
+                    W("语音合成: 跳过（这台机器没装 espeak-ng，sudo apt install espeak-ng 后可用）");
+                }
+                catch (Exception ex) { W("语音合成异常: " + ex.Message); }
 
                 // 5) 效果矩阵：每个滤镜预设、每种转场、全参数调色、文字描边、降噪变声、多音轨混音
                 //    逐个单独渲 2 秒，任何一条滤镜链语法出错都会在这里暴露

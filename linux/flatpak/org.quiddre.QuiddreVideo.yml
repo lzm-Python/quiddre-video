@@ -1,0 +1,64 @@
+# Flathub 上架用的清单。本地验证：
+#   flatpak-builder --user --install --force-clean build-dir linux/flatpak/org.quiddre.QuiddreVideo.yml
+# 提交到 Flathub：把本文件 + 补丁放到 flathub/org.quiddre.QuiddreVideo 仓库，往 flathub/flathub 提 PR。
+app-id: org.quiddre.QuiddreVideo
+runtime: org.freedesktop.Platform
+runtime-version: '23.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.dotnet8
+command: quiddre-video
+
+finish-args:
+  # 界面在浏览器里，服务只绑 127.0.0.1；网络是为了首次下载 Whisper 模型
+  - --share=network
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  # 工程和素材放在用户自己的目录里，视频素材还常在移动盘
+  - --filesystem=home
+  - --filesystem=/media
+  - --filesystem=/run/media
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --talk-name=org.freedesktop.portal.Documents
+  - --talk-name=org.freedesktop.Notifications
+
+add-extensions:
+  org.freedesktop.Platform.ffmpeg-full:
+    directory: lib/ffmpeg
+    version: '23.08'
+    add-ld-path: .
+    merge-dirs: lib
+    subdirectories: true
+    no-autodownload: false
+    autodelete: false
+
+build-options:
+  append-path: /usr/lib/sdk/dotnet8/bin
+  env:
+    DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+    DOTNET_NOLOGO: '1'
+
+modules:
+  - name: quiddre-video
+    buildsystem: simple
+    build-commands:
+      - dotnet publish QuiddreCore/QuiddreCore.csproj -c Release -r linux-x64 --self-contained true
+        -o /app/lib/quiddre-video /p:DebugType=none
+      - rm -f /app/lib/quiddre-video/*.pdb
+      - cp -a pages /app/lib/quiddre-video/pages
+      - install -Dm755 linux/flatpak/quiddre-video.sh /app/bin/quiddre-video
+      - install -Dm644 linux/quiddre-video.desktop /app/share/applications/quiddre-video.desktop
+      - install -Dm644 linux/org.quiddre.QuiddreVideo.metainfo.xml /app/share/metainfo/org.quiddre.QuiddreVideo.metainfo.xml
+      - install -Dm644 linux/org.quiddre.QuiddreVideo.mime.xml /app/share/mime/packages/org.quiddre.QuiddreVideo.xml
+      - for s in 16 24 32 48 64 128 256 512; do install -Dm644 linux/icons/quiddre-video-$s.png
+        /app/share/icons/hicolor/${s}x${s}/apps/quiddre-video.png; done
+      - mkdir -p /app/lib/ffmpeg
+    sources:
+      - type: git
+        url: https://github.com/lzm-Python/quiddre-video.git
+        tag: v2.5.3
+        commit: 0000000000000000000000000000000000000000

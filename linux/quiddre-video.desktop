@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Quiddre Video
+Name[zh_CN]=Quiddre Video 剪辑
+Name[zh_TW]=Quiddre Video 剪輯
+GenericName=Video Editor
+GenericName[zh_CN]=视频剪辑
+GenericName[zh_TW]=影片剪輯
+Comment=Local video editing with multi-track timeline, keyframes, masks and nested compound clips
+Comment[zh_CN]=本地视频剪辑：多轨时间线、关键帧、蒙版、抠像、复合片段嵌套
+Comment[zh_TW]=本機影片剪輯：多軌時間軸、關鍵影格、遮罩、去背、複合片段巢狀
+Exec=quiddre-video %f
+TryExec=quiddre-video
+Icon=quiddre-video
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;Graphics;
+MimeType=application/x-quiddre-video;
+Keywords=video;editor;timeline;clip;subtitle;keyframe;mask;Quiddre;
+Keywords[zh_CN]=视频;剪辑;时间线;字幕;关键帧;蒙版;抠像;Quiddre;
+StartupNotify=true
+StartupWMClass=quiddre-video

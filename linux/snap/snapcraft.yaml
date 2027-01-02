@@ -1,0 +1,51 @@
+# Snap 上架。先跑 linux/snap/make-payload.sh 生成 payload/，再 snapcraft pack。
+name: quiddre-video
+base: core22
+version: '2.5.3'
+summary: 本地视频剪辑，多轨时间线、关键帧、蒙版、复合片段
+description: |
+  Quiddre Video 是一个纯本地跑的视频剪辑软件。工程放在自己的文件夹里，
+  素材、缩略图、时间线都是明文，随时能自己翻。
+
+  多轨时间线、关键帧与贝塞尔缓动、调色与滤镜、转场、蒙版与抠像、文字字幕、
+  音频降噪与变速、复合片段嵌套（最多三层）。语音转字幕用本地 Whisper 模型。
+  整条时间线翻译成一条 FFmpeg filter graph 渲染，预览与导出共用同一张图。
+
+  界面在浏览器里，服务只绑 127.0.0.1。
+grade: stable
+confinement: classic   # 剪辑要读写任意位置的工程与素材；strict 版本见文件末尾注释
+
+apps:
+  quiddre-video:
+    command: bin/quiddre-video
+    desktop: share/applications/quiddre-video.desktop
+    environment:
+      DOTNET_BUNDLE_EXTRACT_BASE_DIR: $SNAP_USER_COMMON/dotnet
+      PATH: $SNAP/usr/lib/quiddre-video:$SNAP/usr/bin:$PATH
+      LD_LIBRARY_PATH: $SNAP/usr/lib/quiddre-video/lib:$SNAP/usr/lib:$LD_LIBRARY_PATH
+      QUIDDRE_FFMPEG: $SNAP/usr/lib/quiddre-video/ffmpeg
+
+parts:
+  quiddre-video:
+    plugin: dump
+    source: payload
+    organize:
+      'usr/bin/quiddre-video': bin/quiddre-video
+    stage-packages:
+      - libasound2
+      - libicu70
+      - libssl3
+      - zlib1g
+
+# ── 如果想用 strict 沙箱（要商店人工过审，且用户得手动授权目录） ──
+# confinement: strict
+# plugs:
+#   - home
+#   - removable-media
+#   - network
+#   - network-bind
+#   - audio-playback
+#   - opengl
+#   - desktop
+#   - x11
+#   - wayland

@@ -78,11 +78,13 @@ namespace Quiddre
     /// </summary>
     public static class ApiServer
     {
-        public const string Version = "2.5.2";
+        public const string Version = "2.5.3";
 
         static int _port = 18923;
         /// <summary>启动参数 --port 用；跨平台命令行入口在设置端口前调用。</summary>
         public static void SetPort(int p) { if (p > 0 && p < 65536) _port = p; }
+        /// <summary>实际监听的端口，给"起完服务再开浏览器"用。</summary>
+        public static int Port => _port;
         static string _token = "";
         static TcpListener _srv;
         static volatile bool _stop;
@@ -260,6 +262,13 @@ namespace Quiddre
 
         /// <summary>外面想知道"是不是已经有一份在跑"。</summary>
         public static bool IsRunning() { return ProbeHealth(); }
+
+        /// <summary>收到 SIGTERM / SIGINT 时让主循环干净退出（别把端口和锁文件留在那儿）。</summary>
+        public static void RequestStop()
+        {
+            _stop = true;
+            try { _srv?.Stop(); } catch { }
+        }
 
         /// <summary>从命令行参数里挑出要打开的工程（.qvd 文件或含 project.json 的目录）。</summary>
         public static string ProjectArg(string[] args)

@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+
+# 桌面图标、MIME、desktop 缓存：装完立刻生效，别等重新登录
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q /usr/share/applications || true
+fi
+if command -v update-mime-database >/dev/null 2>&1; then
+  update-mime-database /usr/share/mime || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+fi
+
+# 第一次装：把 .qvd 认到 Quiddre Video（不硬抢，用户改过就不动）
+if [ "$1" = "configure" ] && [ -z "$2" ]; then
+  if command -v xdg-mime >/dev/null 2>&1; then
+    xdg-mime default quiddre-video.desktop application/x-quiddre-video || true
+  fi
+fi
+
+# 老的用户配置目录保持一致（Windows 版叫 Quiddre Video，Linux 上同样）
+exit 0

@@ -134,6 +134,13 @@ namespace Quiddre
 
             try
             {
+                // /api/job/<id> 这种 RESTful 写法也认（有的客户端不爱用 ?id=）
+                if (method == "GET" && p.StartsWith("/job/"))
+                {
+                    Job(client, "id=" + Uri.EscapeDataString(p.Substring(5)));
+                    return true;
+                }
+
                 switch (method + " " + p)
                 {
                     case "GET /state": State(client, query); return true;
@@ -1412,6 +1419,19 @@ namespace Quiddre
             ApiServer.Write(client, 200, new { ok = true, jobId = job.Id, total });
         }
 
+        /// <summary>
+        /// 码率归一化成 kbps：接口上两种写法都有人用——8000（kbps，界面默认）、8000000（bps，绝大多数 API 的习惯）。
+        /// 以前直接按 kbps 拼进 ffmpeg，`-b:v 4000000k` 溢出到 4e9，导出当场失败，这里统一收口。
+        /// </summary>
+        static int Kbps(int v)
+        {
+            if (v <= 0) return 0;
+            if (v > 100000) v = (int)Math.Round(v / 1000.0);
+            if (v < 1) v = 1;
+            if (v > 200000) v = 200000;   // 200 Mbps 封顶
+            return v;
+        }
+
         static void Render(TcpClient client, string body)
         {
             var req = Parse<RenderReq>(body);
@@ -1614,7 +1634,7 @@ namespace Quiddre
                 && !r.Loudnorm && string.IsNullOrWhiteSpace(r.Hw)) return null;
             return new ExportOptions
             {
-                BitrateKbps = r.Bitrate, Preset = r.Preset, Gif = r.Gif, Fps = r.Fps,
+                BitrateKbps = Kbps(r.Bitrate), Preset = r.Preset, Gif = r.Gif, Fps = r.Fps,
                 Loudnorm = r.Loudnorm, Hw = r.Hw
             };
         }
@@ -1670,7 +1690,7 @@ namespace Quiddre
             Directory.CreateDirectory(outDir);
             var job = NewJob();
             job.Total = list.Count;
-            var opt = req != null ? new ExportOptions { BitrateKbps = req.Bitrate, Preset = req.Preset, Fps = req.Fps } : null;
+            var opt = req != null ? new ExportOptions { BitrateKbps = Kbps(req.Bitrate), Preset = req.Preset, Fps = req.Fps } : null;
             var stamp = DateTime.Now.ToString("MMdd_HHmmss");
             var baseName = San(ctx.Project.Name);
             Task.Run(() =>
@@ -1718,7 +1738,7 @@ namespace Quiddre
             job.Total = req.Rows.Count;
             var rows = req.Rows;
             var prefix = string.IsNullOrWhiteSpace(req.Prefix) ? "" : San(req.Prefix) + "_";
-            var opt = new ExportOptions { BitrateKbps = req.Bitrate, Preset = req.Preset, Fps = req.Fps };
+            var opt = new ExportOptions { BitrateKbps = Kbps(req.Bitrate), Preset = req.Preset, Fps = req.Fps };
             Task.Run(() =>
             {
                 job.State = "running";
