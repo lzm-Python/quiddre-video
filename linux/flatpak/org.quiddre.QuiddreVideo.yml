@@ -61,4 +61,4 @@ modules:
       - type: git
         url: https://github.com/lzm-Python/quiddre-video.git
         tag: v2.5.3
-        commit: 0000000000000000000000000000000000000000
+        commit: d846ab9f410b750867aa4ced0fa739d9b090ac45
