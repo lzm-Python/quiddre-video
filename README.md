@@ -4,18 +4,21 @@
 
 ## 下载
 
-最新版 **2.5.2**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。每个平台两种装法：绿色版解压即用，安装版带开始菜单与卸载。
+最新版 **2.5.3**，见 [Releases](https://github.com/lzm-Python/quiddre-video/releases/latest)。Windows 两种装法：绿色版解压即用，安装版带开始菜单与卸载；Linux 除了 deb 还有免安装的 AppImage。
 
 | 包 | 说明 | 体积 |
 | --- | --- | --- |
-| `QuiddreVideo-2.5.2-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
-| `QuiddreVideo-2.5.2-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
-| `QuiddreVideo-2.5.2-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
-| `QuiddreVideo-2.5.2-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
-| `QuiddreVideo-2.5.2-linux-x64.deb` | Linux 完整版，自带 ffmpeg 与所需库 | 9.0 MB |
-| `QuiddreVideo-2.5.2-linux-x64.tar.gz` | Linux 完整版，解压运行 | 10.4 MB |
-| `QuiddreVideo-2.5.2-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.25 MB |
-| `QuiddreVideo-2.5.2-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.29 MB |
+| `QuiddreVideo-2.5.3-win-x64-green.zip` | Windows 64 位绿色版，解压双击 `QuiddreVideo.exe` | 18.8 MB |
+| `QuiddreVideo-2.5.3-win-x64-setup.exe` | Windows 64 位安装版 | 18.8 MB |
+| `QuiddreVideo-2.5.3-win-x86-green.zip` | Windows 32 位绿色版，纯 32 位系统可用 | 34.9 MB |
+| `QuiddreVideo-2.5.3-win-x86-setup.exe` | Windows 32 位安装版 | 34.9 MB |
+| `QuiddreVideo-2.5.3-linux-x64.deb` | Linux 完整版，自带 .NET 8，装完进应用菜单 | 25.4 MB |
+| `QuiddreVideo-2.5.3-linux-x64.tar.gz` | Linux 完整版，解压运行 | 31.5 MB |
+| `QuiddreVideo-2.5.3-linux-x64-lite.deb` | Linux 轻量版，用系统 ffmpeg 与 .NET 8 | 0.30 MB |
+| `QuiddreVideo-2.5.3-linux-x64-lite.tar.gz` | Linux 轻量版，解压运行 | 0.33 MB |
+| `QuiddreVideo-2.5.3-linux-x86_64.AppImage` | Linux 单文件免安装，双击即跑 | 32.6 MB |
+
+Linux 的 deb 装完会有应用菜单项、8 档图标和 `application/x-quiddre-video` 文件类型——双击 `.qvd` 直接进编辑器。AppImage 若提示 FUSE 相关错误（Ubuntu 24.04 起默认不带 FUSE2），用 `./QuiddreVideo-2.5.3-linux-x86_64.AppImage --appimage-extract-and-run` 绕开。想上架应用商店的完整清单见 [`docs/LINUX-STORE.md`](docs/LINUX-STORE.md)。
 
 Windows 版需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。32 位包体积降不下来，是因为里面那份真正的 32 位 ffmpeg 本身已经是 UPX 压缩过的，再压也压不动。
 64 位包里的 ffmpeg 改成了 `tools/ffmpeg.cab`（LZX 压缩，61.5 MB → 17.4 MB），程序第一次启动时用系统自带的 `expand.exe` 解开，大约两三秒，之后不再重复。所以下载小了一圈，装完占的磁盘没变。
@@ -237,6 +240,19 @@ QuiddreVideo.exe --selftest
 - 32 位包内置 32 位 ffmpeg，包体比 64 位大（约 34MB 对 19MB）：32 位 ffmpeg 本身就被 UPX 压不动
 
 ## 更新记录
+
+**2.5.3**
+- 修：设了码率就导出失败。接口按 bps 传（`4000000`）时被当成 kbps 拼进 ffmpeg，`maxrate` 溢出成 4e9，直接报参数越界。现在 kbps 与 bps 两种写法都认，封顶 200 Mbps，网页版输入框写 `8000000` 也照收
+- 修：`--version` / `--help` / `--selftest` / `--stop` 永远不退出。桌面文件和 AppImage 的启动脚本会在最前面塞 `--browser`，旧代码只认第一个参数，于是带任何开关都会一路起服务并挂住；改成参数不分先后
+- 加：SIGTERM / SIGINT 干净退出，systemd stop、关终端都不留进程，同端口能立刻重启；双击第二个 `.qvd` 走单实例交接而不是抢端口
+- 加：没有图形环境时不报错，只打印界面地址（远程 SSH、容器里跑也能用）
+- 加：`.qvd` 变成真文件类型。包里第一条目固定写未压缩的 `mimetype`（ODF / EPUB 那套办法），配 MIME magic，GNOME/GIO 认成 `application/x-quiddre-video`，不再被当成普通 zip
+- 加：Linux 桌面集成。8 档图标、desktop 文件（中英繁名称）、MIME、AppStream 元数据、postinst/prerm/postrm 维护脚本
+- 改：Linux 包口径。主包 `quiddre-video` 改成自带 .NET 8 + `Depends: ffmpeg`（不再自带 libav*，避开 GPL 再分发问题，体积 25.4 MB），轻量版叫 `quiddre-video-lite`；带 `Provides/Conflicts/Replaces: quiddre-video-full`，装过老包的机器能原地升级
+- 加：AppImage 构建，单文件免安装，随意丢到哪都能跑
+- 加：Flatpak 清单、Snap 配方、`docs/LINUX-STORE.md` 上架清单（Flathub / Snap / 深度 / 麒麟 / AppImageHub 逐步操作，需要账号的环节都标了）
+- 改：`--selftest` 不再依赖发布目录里的 `assets/demo.mp4`，缺了用 ffmpeg 现生成；没装 espeak-ng 只跳过中文配音，不算自检失败
+- 实测：Linux x64 九段（起服、版本、ffmpeg、中文带空格工程名、抽帧、真导出、打包 .qvd、素材找回/收纳/自检瘦身、20 并发、单实例、SIGTERM 复启）全绿；Windows x64/x86 各 16 项（版本、bps/kbps 两种码率导出、.qvd 首条目与读回、抽帧）全绿
 
 **2.5.2**
 - 加：工程自检瘦身。顶栏「收纳素材」右边加了「自检瘦身」，一次查三类问题：所有时间线（含嵌套的子时间线）里一条都没用到的素材、和另一份一模一样的重复份、`media/` 里没人认的散文件。弹窗把各多少个、各占多少体积、合计能省多少写清楚，再让你选「全部清理」/「只清孤儿文件」/「什么都不做」
